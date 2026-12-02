@@ -1,19 +1,90 @@
 <!doctype html>
 <html lang="ru">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Участок РТПС</title>
   <style>
-    :root { --line:#d9e2ef; --text:#102033; --muted:#66758a; --blue:#276ef1; --soft:#eef4ff; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:Segoe UI, Arial, sans-serif; background:linear-gradient(180deg,#f8fbff 0%, #eef4fb 100%); color:var(--text); }
-    .wrap { max-width:1180px; margin:0 auto; padding:28px 20px 36px; }
-    .hero { display:flex; justify-content:space-between; gap:16px; align-items:center; background:rgba(255,255,255,.8); border:1px solid var(--line); border-radius:24px; padding:24px; box-shadow:0 12px 32px rgba(16,32,51,.06); backdrop-filter:blur(8px); }
-    .title { font-size:34px; line-height:1.05; margin:0; }
-    .badge { display:inline-flex; align-items:center; gap:8px; padding:10px 14px; border-radius:8px; background:var(--soft); color:#1d4ed8; font-weight:700; text-decoration:none; border:1px solid #cfe0ff; white-space:nowrap; }
-    .badge-users { position:relative; padding-right:18px; }
-    .badge-alert { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 5px; margin-left:2px; border-radius:999px; background:#ef4444; color:#fff; font-size:11px; line-height:1; font-weight:800; }
+    :root {
+      --line: #d9e2ef;
+      --text: #102033;
+      --muted: #66758a;
+      --blue: #276ef1;
+      --soft: #eef4ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Segoe UI, Arial, sans-serif;
+      background: linear-gradient(180deg, #f8fbff 0%, #eef4fb 100%);
+      color: var(--text);
+    }
+
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 20px 36px;
+    }
+
+    .hero {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+      background: rgba(255, 255, 255, .8);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 24px;
+      box-shadow: 0 12px 32px rgba(16, 32, 51, .06);
+      backdrop-filter: blur(8px);
+    }
+
+    .title {
+      font-size: 34px;
+      line-height: 1.05;
+      margin: 0;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--soft);
+      color: #1d4ed8;
+      font-weight: 700;
+      text-decoration: none;
+      border: 1px solid #cfe0ff;
+      white-space: nowrap;
+    }
+
+    .badge-users {
+      position: relative;
+      padding-right: 18px;
+    }
+
+    .badge-alert {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      margin-left: 2px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 11px;
+      line-height: 1;
+      font-weight: 800;
+    }
+
     .badge-alert-btn {
       background: #ef4444 !important;
       color: #fff !important;
@@ -23,11 +94,13 @@
       box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35);
       transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
+
     .badge-alert-btn:hover {
       background: #dc2626 !important;
       transform: translateY(-1px);
       box-shadow: 0 6px 18px rgba(239, 68, 68, 0.45);
     }
+
     .badge-ok-btn {
       background: var(--soft) !important;
       color: #15803d !important;
@@ -36,10 +109,12 @@
       font-weight: 700;
       transition: transform 0.15s ease, background 0.15s ease;
     }
+
     .badge-ok-btn:hover {
       background: #dcfce7 !important;
       transform: translateY(-1px);
     }
+
     .badge-warning-btn {
       background: #f59e0b !important;
       color: #fff !important;
@@ -49,11 +124,13 @@
       box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
       transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
+
     .badge-warning-btn:hover {
       background: #d97706 !important;
       transform: translateY(-1px);
       box-shadow: 0 6px 18px rgba(245, 158, 11, 0.45);
     }
+
     .badge-warning-ok-btn {
       background: var(--soft) !important;
       color: #b45309 !important;
@@ -62,10 +139,12 @@
       font-weight: 700;
       transition: transform 0.15s ease, background 0.15s ease;
     }
+
     .badge-warning-ok-btn:hover {
       background: #fef3c7 !important;
       transform: translateY(-1px);
     }
+
     .badge-counter {
       display: inline-flex;
       align-items: center;
@@ -81,6 +160,7 @@
       font-weight: 800;
       animation: pulseAlert 2s infinite ease-in-out;
     }
+
     .badge-warning-counter {
       display: inline-flex;
       align-items: center;
@@ -95,14 +175,23 @@
       line-height: 1;
       font-weight: 800;
     }
+
     @keyframes pulseAlert {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.15); }
+
+      0%,
+      100% {
+        transform: scale(1);
+      }
+
+      50% {
+        transform: scale(1.15);
+      }
     }
+
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(16,32,51,.5);
+      background: rgba(16, 32, 51, .5);
       backdrop-filter: blur(4px);
       z-index: 1000;
       display: flex;
@@ -111,7 +200,17 @@
       padding: 16px;
       animation: fadeIn .15s ease-out;
     }
-    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+      }
+
+      to {
+        opacity: 1;
+      }
+    }
+
     .modal-card {
       background: #fff;
       border-radius: 20px;
@@ -120,12 +219,24 @@
       max-height: 90vh;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 20px 48px rgba(16,32,51,.2);
+      box-shadow: 0 20px 48px rgba(16, 32, 51, .2);
       border: 1px solid var(--line);
       overflow: hidden;
       animation: scaleUp .18s ease-out;
     }
-    @keyframes scaleUp { from { transform: scale(.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+    @keyframes scaleUp {
+      from {
+        transform: scale(.95);
+        opacity: 0;
+      }
+
+      to {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+
     .modal-header {
       display: flex;
       justify-content: space-between;
@@ -134,6 +245,7 @@
       border-bottom: 1px solid var(--line);
       background: #fafcff;
     }
+
     .modal-total-badge {
       display: inline-flex;
       align-items: center;
@@ -144,6 +256,7 @@
       background: #fee2e2;
       color: #b91c1c;
     }
+
     .modal-close-btn {
       background: none;
       border: none;
@@ -155,7 +268,12 @@
       border-radius: 6px;
       transition: background .15s, color .15s;
     }
-    .modal-close-btn:hover { background: #eef2f7; color: #102033; }
+
+    .modal-close-btn:hover {
+      background: #eef2f7;
+      color: #102033;
+    }
+
     .modal-tabs {
       display: flex;
       gap: 8px;
@@ -163,6 +281,7 @@
       border-bottom: 1px solid var(--line);
       background: #f8fbff;
     }
+
     .modal-mode-tabs {
       display: flex;
       gap: 10px;
@@ -171,6 +290,7 @@
       border-bottom: 1px solid #eef2f7;
       flex-wrap: wrap;
     }
+
     .modal-mode-btn {
       display: inline-flex;
       align-items: center;
@@ -185,22 +305,26 @@
       cursor: pointer;
       transition: all 0.15s ease;
     }
+
     .modal-mode-btn:hover {
       background: #f1f5f9;
       border-color: #94a3b8;
     }
+
     .modal-mode-btn.active-overdue {
       background: #fee2e2 !important;
       color: #b91c1c !important;
       border-color: #f87171 !important;
       box-shadow: 0 2px 6px rgba(239, 68, 68, 0.2);
     }
+
     .modal-mode-btn.active-upcoming {
       background: #fef3c7 !important;
       color: #b45309 !important;
       border-color: #f59e0b !important;
       box-shadow: 0 2px 6px rgba(245, 158, 11, 0.2);
     }
+
     .modal-tab {
       background: none;
       border: none;
@@ -211,15 +335,18 @@
       border-bottom: 3px solid transparent;
       cursor: pointer;
     }
+
     .modal-tab.active {
       color: var(--blue);
       border-bottom-color: var(--blue);
     }
+
     .modal-body {
       padding: 20px 24px;
       overflow-y: auto;
       flex: 1;
     }
+
     .modal-note {
       font-size: 13px;
       color: #475569;
@@ -229,6 +356,7 @@
       margin-bottom: 16px;
       line-height: 1.45;
     }
+
     .modal-footer {
       display: flex;
       justify-content: space-between;
@@ -239,11 +367,13 @@
       flex-wrap: wrap;
       gap: 10px;
     }
+
     .overdue-table {
       width: 100%;
       border-collapse: collapse;
       font-size: 13px;
     }
+
     .overdue-table th {
       background: #f8fafc;
       color: #475569;
@@ -253,14 +383,17 @@
       font-weight: 600;
       white-space: nowrap;
     }
+
     .overdue-table td {
       padding: 10px 12px;
       border-bottom: 1px solid #edf2f7;
       vertical-align: middle;
     }
+
     .overdue-table tr:hover {
       background: #f8fbff;
     }
+
     .overdue-badge-pill {
       display: inline-block;
       padding: 4px 8px;
@@ -271,6 +404,7 @@
       font-size: 12px;
       white-space: nowrap;
     }
+
     .upcoming-badge-pill {
       display: inline-block;
       padding: 4px 8px;
@@ -281,6 +415,7 @@
       font-size: 12px;
       white-space: nowrap;
     }
+
     .overdue-action-btn {
       display: inline-flex;
       align-items: center;
@@ -295,7 +430,11 @@
       white-space: nowrap;
       transition: opacity .15s;
     }
-    .overdue-action-btn:hover { opacity: .9; }
+
+    .overdue-action-btn:hover {
+      opacity: .9;
+    }
+
     .btn-primary {
       padding: 8px 16px;
       border-radius: 8px;
@@ -305,6 +444,7 @@
       font-weight: 600;
       cursor: pointer;
     }
+
     .btn-secondary {
       padding: 8px 16px;
       border-radius: 8px;
@@ -314,7 +454,11 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .btn-secondary:hover { background: #f8fafc; }
+
+    .btn-secondary:hover {
+      background: #f8fafc;
+    }
+
     .empty-state {
       padding: 30px 16px;
       text-align: center;
@@ -325,23 +469,113 @@
       font-size: 14px;
       font-weight: 600;
     }
-    .top-right { display:flex; flex-direction:column; gap:10px; align-items:flex-end; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:16px; margin-top:18px; }
-    .card { background:#fff; border:1px solid var(--line); border-radius:20px; padding:18px; box-shadow:0 10px 28px rgba(16,32,51,.05); min-height:160px; display:flex; flex-direction:column; justify-content:space-between; }
-    .card h2 { margin:0 0 8px; font-size:18px; text-align:center; }
-    .card p { margin:0; color:var(--muted); font-size:13px; line-height:1.4; text-align:center; }
-    .card a { display:inline-flex; margin-top:14px; width:fit-content; align-self:center; align-items:center; gap:8px; padding:10px 14px; border-radius:8px; background:var(--blue); color:#fff; text-decoration:none; font-weight:700; }
-    .card > a:first-child { margin-top:auto; margin-bottom:auto; }
-    .disabled { opacity:.45; pointer-events:none; }
-    .status { font-size:12px; color:var(--muted); margin-top:12px; }
-    @media (max-width: 720px) {
-      .hero { flex-direction:column; align-items:flex-start; }
-      .top-right { align-items:flex-start; }
-      .title { font-size:28px; }
-      .help-layout { flex-direction:column !important; }
-      .help-sidebar { width:100% !important; border-right:none !important; border-bottom:1px solid var(--line); display:flex; overflow-x:auto; padding:8px 12px !important; gap:6px; flex-shrink:0; }
-      .help-nav-btn { white-space:nowrap; width:auto !important; }
+
+    .top-right {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: flex-end;
     }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+      margin-top: 18px;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 10px 28px rgba(16, 32, 51, .05);
+      min-height: 160px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 18px;
+      text-align: center;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    .card a {
+      display: inline-flex;
+      margin-top: 14px;
+      width: fit-content;
+      align-self: center;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--blue);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 700;
+    }
+
+    .card>a:first-child {
+      margin-top: auto;
+      margin-bottom: auto;
+    }
+
+    .disabled {
+      opacity: .45;
+      pointer-events: none;
+    }
+
+    .status {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .hero {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .top-right {
+        align-items: flex-start;
+      }
+
+      .title {
+        font-size: 28px;
+      }
+
+      .help-layout {
+        flex-direction: column !important;
+      }
+
+      .help-sidebar {
+        width: 100% !important;
+        border-right: none !important;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        overflow-x: auto;
+        padding: 8px 12px !important;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .help-nav-btn {
+        white-space: nowrap;
+        width: auto !important;
+      }
+    }
+
     /* Стили кнопки и модального окна «Помощь» */
     .help-btn {
       background: #ffffff;
@@ -352,21 +586,25 @@
       font-weight: 700;
       transition: background .15s ease, border-color .15s ease, transform .15s ease;
     }
+
     .help-btn:hover {
       background: #eff6ff;
       border-color: #60a5fa;
       transform: translateY(-1px);
     }
+
     .help-modal-card {
       max-width: 980px;
       height: 85vh;
     }
+
     .help-layout {
       display: flex;
       flex: 1;
       min-height: 0;
       overflow: hidden;
     }
+
     .help-sidebar {
       width: 245px;
       flex-shrink: 0;
@@ -378,6 +616,7 @@
       flex-direction: column;
       gap: 4px;
     }
+
     .help-nav-btn {
       width: 100%;
       text-align: left;
@@ -392,15 +631,18 @@
       cursor: pointer;
       transition: background .15s, color .15s, border-color .15s;
     }
+
     .help-nav-btn:hover {
       background: #eef4ff;
       color: #1d4ed8;
     }
+
     .help-nav-btn.active {
       background: #276ef1;
       color: #fff;
-      box-shadow: 0 2px 8px rgba(39,110,241,.25);
+      box-shadow: 0 2px 8px rgba(39, 110, 241, .25);
     }
+
     .help-content {
       flex: 1;
       overflow-y: auto;
@@ -409,6 +651,7 @@
       font-size: 14px;
       color: #1e293b;
     }
+
     .help-content h3 {
       margin: 0 0 12px;
       font-size: 20px;
@@ -416,18 +659,23 @@
       border-bottom: 1px solid #e2e8f0;
       padding-bottom: 8px;
     }
+
     .help-content h4 {
       margin: 18px 0 8px;
       font-size: 15px;
       color: #1d4ed8;
     }
-    .help-content ul, .help-content ol {
+
+    .help-content ul,
+    .help-content ol {
       margin: 6px 0 12px;
       padding-left: 22px;
     }
+
     .help-content li {
       margin-bottom: 6px;
     }
+
     .help-callout {
       padding: 12px 14px;
       border-radius: 10px;
@@ -437,11 +685,13 @@
       background: #eff6ff;
       color: #1e3a8a;
     }
+
     .help-callout.warn {
       border-color: #fde68a;
       background: #fffbeb;
       color: #92400e;
     }
+
     .help-kbd {
       display: inline-block;
       padding: 1px 6px;
@@ -452,6 +702,7 @@
       font-weight: 600;
       color: #0f172a;
     }
+
     .help-search {
       padding: 7px 12px;
       border-radius: 8px;
@@ -462,13 +713,15 @@
       max-width: 100%;
       background: #fff;
     }
+
     .help-search:focus {
       outline: none;
       border-color: #276ef1;
-      box-shadow: 0 0 0 2px rgba(39,110,241,.15);
+      box-shadow: 0 0 0 2px rgba(39, 110, 241, .15);
     }
   </style>
 </head>
+
 <body>
   <div class="wrap">
     <div class="hero">
@@ -481,7 +734,8 @@
           {{ OVERDUE_BUTTON | safe }}
           {{ USERS_LINK | safe }}
           {{ LOGS_LINK | safe }}
-          <button id="helpBtn" class="badge help-btn" type="button" onclick="openHelpModal()" title="Руководство пользователя">❓ Помощь</button>
+          <button id="helpBtn" class="badge help-btn" type="button" onclick="openHelpModal()"
+            title="Руководство пользователя">❓ Помощь</button>
           <a class="badge" href="/logout">Выйти</a>
         </div>
         <div class="badge">{{AUTH_BADGE}}</div>
@@ -574,14 +828,16 @@
           <h2 id="overdueModalTitle" style="margin:0; font-size:20px; font-weight:700;">Контроль просрочек</h2>
           <span id="modalTotalBadge" class="modal-total-badge"></span>
         </div>
-        <button class="modal-close-btn" type="button" onclick="closeOverdueModal()" aria-label="Закрыть">&times;</button>
+        <button class="modal-close-btn" type="button" onclick="closeOverdueModal()"
+          aria-label="Закрыть">&times;</button>
       </div>
 
       <div class="modal-mode-tabs">
         <button id="modeUpcomingBtn" class="modal-mode-btn" type="button" onclick="switchOverdueMode('upcoming')">
           🟡 Скоро срок (след. месяц): <span id="modalModeUpcomingCount">0</span>
         </button>
-        <button id="modeOverdueBtn" class="modal-mode-btn active-overdue" type="button" onclick="switchOverdueMode('overdue')">
+        <button id="modeOverdueBtn" class="modal-mode-btn active-overdue" type="button"
+          onclick="switchOverdueMode('overdue')">
           🔴 Просрочено: <span id="modalModeOverdueCount">0</span>
         </button>
       </div>
@@ -600,7 +856,8 @@
 
       <div class="modal-body">
         <div id="overdueNote" class="modal-note">
-          По регламенту повторный замер параметров колесных пар тепловозов выполняется <strong>не реже 1 раза в 30 дней</strong>.
+          По регламенту повторный замер параметров колесных пар тепловозов выполняется <strong>не реже 1 раза в 30
+            дней</strong>.
           Красным выделены тепловозы, у которых превышен допустимый межзамерный интервал.
         </div>
 
@@ -630,23 +887,34 @@
           <h2 id="helpModalTitle" style="margin:0; font-size:19px; font-weight:700;">Руководство пользователя RTPS</h2>
         </div>
         <div style="display:flex; align-items:center; gap:10px; margin-left:auto;">
-          <input id="helpSearchInput" class="help-search" type="text" placeholder="Поиск по инструкции..." oninput="filterHelpSections(this.value)">
+          <input id="helpSearchInput" class="help-search" type="text" placeholder="Поиск по инструкции..."
+            oninput="filterHelpSections(this.value)">
           <button class="modal-close-btn" type="button" onclick="closeHelpModal()" aria-label="Закрыть">&times;</button>
         </div>
       </div>
 
       <div class="help-layout">
         <nav class="help-sidebar" id="helpSidebar" aria-label="Подразделы руководства">
-          <button type="button" class="help-nav-btn active" data-help-sec="access" onclick="switchHelpSection('access')">1. Доступ и сохранение</button>
-          <button type="button" class="help-nav-btn" data-help-sec="home" onclick="switchHelpSection('home')">2. Главная и сроки</button>
-          <button type="button" class="help-nav-btn" data-help-sec="ppr" onclick="switchHelpSection('ppr')">3. График ППР</button>
-          <button type="button" class="help-nav-btn" data-help-sec="zamer" onclick="switchHelpSection('zamer')">4. Замер КП</button>
-          <button type="button" class="help-nav-btn" data-help-sec="tabel" onclick="switchHelpSection('tabel')">5. Табель учета</button>
-          <button type="button" class="help-nav-btn" data-help-sec="otpusk" onclick="switchHelpSection('otpusk')">6. График отпусков</button>
-          <button type="button" class="help-nav-btn" data-help-sec="edu" onclick="switchHelpSection('edu')">7. Обучение</button>
-          <button type="button" class="help-nav-btn" data-help-sec="alsn" onclick="switchHelpSection('alsn')">8. АЛСН</button>
-          <button type="button" class="help-nav-btn" data-help-sec="equipment" onclick="switchHelpSection('equipment')">9. Оборудование</button>
-          <button type="button" class="help-nav-btn" data-help-sec="spravochnik" onclick="switchHelpSection('spravochnik')">10. Справочник</button>
+          <button type="button" class="help-nav-btn active" data-help-sec="access"
+            onclick="switchHelpSection('access')">1. Доступ и сохранение</button>
+          <button type="button" class="help-nav-btn" data-help-sec="home" onclick="switchHelpSection('home')">2. Главная
+            и сроки</button>
+          <button type="button" class="help-nav-btn" data-help-sec="ppr" onclick="switchHelpSection('ppr')">3. График
+            ППР</button>
+          <button type="button" class="help-nav-btn" data-help-sec="zamer" onclick="switchHelpSection('zamer')">4. Замер
+            КП</button>
+          <button type="button" class="help-nav-btn" data-help-sec="tabel" onclick="switchHelpSection('tabel')">5.
+            Табель учета</button>
+          <button type="button" class="help-nav-btn" data-help-sec="otpusk" onclick="switchHelpSection('otpusk')">6.
+            График отпусков</button>
+          <button type="button" class="help-nav-btn" data-help-sec="edu" onclick="switchHelpSection('edu')">7.
+            Обучение</button>
+          <button type="button" class="help-nav-btn" data-help-sec="alsn" onclick="switchHelpSection('alsn')">8.
+            АЛСН</button>
+          <button type="button" class="help-nav-btn" data-help-sec="equipment"
+            onclick="switchHelpSection('equipment')">9. Оборудование</button>
+          <button type="button" class="help-nav-btn" data-help-sec="spravochnik"
+            onclick="switchHelpSection('spravochnik')">10. Справочник</button>
         </nav>
 
         <div class="help-content" id="helpContent">
@@ -655,63 +923,106 @@
             <h4>Авторизация и запрос доступа</h4>
             <ul>
               <li>Вход в комплекс выполняется по паролю на странице авторизации.</li>
-              <li>Если у вас ещё нет доступа или вы забыли пароль, нажмите <span class="help-kbd">Запросить доступ / Восстановить пароль</span>, введите ФИО и пароль (не короче 8 символов, с буквами и минимум одной заглавной буквой). Доступ активирует администратор.</li>
-              <li>У <strong>Зрителей</strong> и <strong>Редакторов</strong> сессия действует до конца текущего дня (до 00:00 по МСК), у <strong>Администратора</strong> — 7 дней.</li>
+              <li>Если у вас ещё нет доступа или вы забыли пароль, нажмите <span class="help-kbd">Запросить доступ /
+                  Восстановить пароль</span>, введите ФИО и пароль (не короче 8 символов, с буквами и минимум одной
+                заглавной буквой). Доступ активирует администратор.</li>
+              <li>У <strong>Зрителей</strong> и <strong>Редакторов</strong> сессия действует до конца текущего дня (до
+                00:00 по МСК), у <strong>Администратора</strong> — 7 дней.</li>
             </ul>
             <h4>Уровни доступа (настраиваются по каждому модулю)</h4>
             <ul>
-              <li>👁 <strong>Зритель</strong> — просмотр таблиц, фильтры, сортировка и выгрузка отчётов в Excel. Редактирование и удаление недоступны.</li>
-              <li>🛠 <strong>Зритель (+ТУ-28)</strong> — специальное право для модуля <strong>График ППР</strong>: просмотр графика и право вводить/удалять <strong>дополнительные работы</strong> в окне ТУ-28 (пока запись не заблокирована Редактором).</li>
+              <li>👁 <strong>Зритель</strong> — просмотр таблиц, фильтры, сортировка и выгрузка отчётов в Excel.
+                Редактирование и удаление недоступны.</li>
+              <li>🛠 <strong>Зритель (+ТУ-28)</strong> — специальное право для модуля <strong>График ППР</strong>:
+                просмотр графика и право вводить/удалять <strong>дополнительные работы</strong> в окне ТУ-28 (пока
+                запись не заблокирована Редактором).</li>
               <li>✏️ <strong>Редактор</strong> — полный доступ к вводу, изменению, удалению и сохранению данных.</li>
-              <li>🛡 <strong>Администратор</strong> — полный доступ ко всем модулям, а также к разделам <strong>«Управление доступом»</strong> и <strong>«Журнал»</strong>.</li>
+              <li>🛡 <strong>Администратор</strong> — полный доступ ко всем модулям, а также к разделам
+                <strong>«Управление доступом»</strong> и <strong>«Журнал»</strong>.
+              </li>
             </ul>
             <div class="help-callout warn">
-              <strong>Сохранение данных и защита от потери правок:</strong> во всех основных модулях автосохранение отключено — изменения записываются после нажатия кнопки <span class="help-kbd">Сохранить</span> (в архиве отпусков — <span class="help-kbd">Сохранить архив</span>). При попытке закрыть страницу или сменить раздел с несохранёнными правками появится запрос: <strong>Сохранить / Не сохранять / Отмена</strong>.<br>
-              В большинстве таблиц работают отмена и возврат действий — <span class="help-kbd">↺</span> / <span class="help-kbd">↻</span> (<span class="help-kbd">Ctrl+Z</span> / <span class="help-kbd">Ctrl+Y</span>).
+              <strong>Сохранение данных и защита от потери правок:</strong> во всех основных модулях автосохранение
+              отключено — изменения записываются после нажатия кнопки <span class="help-kbd">Сохранить</span> (в архиве
+              отпусков — <span class="help-kbd">Сохранить архив</span>). При попытке закрыть страницу или сменить раздел
+              с несохранёнными правками появится запрос: <strong>Сохранить / Не сохранять / Отмена</strong>.<br>
+              В большинстве таблиц работают отмена и возврат действий — <span class="help-kbd">↺</span> / <span
+                class="help-kbd">↻</span> (<span class="help-kbd">Ctrl+Z</span> / <span class="help-kbd">Ctrl+Y</span>).
             </div>
           </section>
 
           <section class="help-section" data-help-sec="home" style="display:none;">
             <h3>2. Главная страница и контроль сроков</h3>
-            <p>На стартовой странице отображаются карточки доступных вам модулей комплекса и панель оперативного контроля сроков в шапке.</p>
+            <p>На стартовой странице отображаются карточки доступных вам модулей комплекса и панель оперативного
+              контроля сроков в шапке.</p>
             <h4>Кнопки контроля сроков</h4>
             <ul>
-              <li>🟡 <span class="help-kbd">Внимание</span> — объекты, у которых срок замера или проверки наступает в текущем или следующем месяце.</li>
+              <li>🟡 <span class="help-kbd">Внимание</span> — объекты, у которых срок замера или проверки наступает в
+                текущем или следующем месяце.</li>
               <li>🔴 <span class="help-kbd">Просрочки</span> — позиции с уже превышенным регламентным интервалом.</li>
             </ul>
             <p>Контроль автоматически отслеживает три направления:</p>
             <ol>
               <li><strong>Замеры КП</strong> — регламент повторного замера не реже 1 раза в 30 дней.</li>
-              <li><strong>Приборы АЛСН</strong> — даты следующей поверки приборов безопасности (в том числе приборы в ремонте и без даты).</li>
-              <li><strong>Оборудование</strong> — сроки осмотра и освидетельствования домкратов, электроинструмента и оснастки.</li>
+              <li><strong>Приборы АЛСН</strong> — даты следующей поверки приборов безопасности (в том числе приборы в
+                ремонте и без даты).</li>
+              <li><strong>Оборудование</strong> — сроки осмотра и освидетельствования домкратов, электроинструмента и
+                оснастки.</li>
             </ol>
             <div class="help-callout">
-              Из окна контроля сроков можно нажать кнопку справа от строки, чтобы сразу перейти к нужному локомотиву или модулю. Администратору в шапке также доступны <span class="help-kbd">Управление доступом</span> (со счётчиком новых заявок) и <span class="help-kbd">Журнал</span> (время входа по МСК).
+              Из окна контроля сроков можно нажать кнопку справа от строки, чтобы сразу перейти к нужному локомотиву или
+              модулю. Администратору в шапке также доступны <span class="help-kbd">Управление доступом</span> (со
+              счётчиком новых заявок) и <span class="help-kbd">Журнал</span> (время входа по МСК).
             </div>
           </section>
 
           <section class="help-section" data-help-sec="ppr" style="display:none;">
             <h3>3. Модуль «График ППР»</h3>
-            <p>Предназначен для планирования и фактического учёта ремонтов локомотивов, формирования отчётов, актов и форм ТУ-28.</p>
+            <p>Предназначен для планирования и фактического учёта ремонтов локомотивов, формирования отчётов, актов и
+              форм ТУ-28.</p>
             <h4>Интерфейс и работа с графиком</h4>
             <ul>
-              <li><strong>Выбор года</strong> вверху: переключение между архивами прошлых лет и планами на будущий год.</li>
-              <li><strong>Разделы</strong>: <span class="help-kbd">График месячный</span>, <span class="help-kbd">График ремонтов</span>, <span class="help-kbd">Сводка</span>, <span class="help-kbd">Отчет</span>, <span class="help-kbd">Акты</span>, <span class="help-kbd">ТУ-28</span>, <span class="help-kbd">Нормы / парк</span>, <span class="help-kbd">Импорт / Экспорт</span> (JSON).</li>
-              <li><strong>График месячный</strong>: вверху выбирается месяц, а на экране одновременно показаны две таблицы друг под другом — сверху <strong>План</strong>, ниже <strong>Факт</strong>. Для Редакторов доступны <span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, кнопки быстрого ввода ремонтов (<span class="help-kbd">ТО2</span>, <span class="help-kbd">ТО3</span>, <span class="help-kbd">ТР1</span> и др. с автозаполнением длительности), отмена/возврат <span class="help-kbd">↺</span>/<span class="help-kbd">↻</span> и <span class="help-kbd">Сохранить</span>.</li>
-              <li><strong>Исключение из статистики (столбец «Категория»)</strong>: кнопка <span class="help-kbd">–</span> прямо в строке локомотива в таблице месяца исключает его из отчётов и статистики за этот месяц — например, на время крупных ремонтов (СР, КР) или вывода из эксплуатации (действует сразу и для Плана, и для Факта). Повторное нажатие <span class="help-kbd">↺</span> возвращает локомотив в учёт.</li>
-              <li><strong>График ремонтов</strong> и <strong>Сводка</strong>: долгосрочный график ремонтов (План/Факт) по локомотивам и сводная таблица фактических ремонтов с фильтрами.</li>
-              <li><strong>Нормы / парк</strong>: настройка норм времени по видам ремонта (<em>Часы</em>) для тепловозов и тяговых агрегатов, а также <em>План исправных</em> по месяцам (01–12).</li>
+              <li><strong>Выбор года</strong> вверху: переключение между архивами прошлых лет и планами на будущий год.
+              </li>
+              <li><strong>Разделы</strong>: <span class="help-kbd">График месячный</span>, <span class="help-kbd">График
+                  ремонтов</span>, <span class="help-kbd">Сводка</span>, <span class="help-kbd">Отчет</span>, <span
+                  class="help-kbd">Акты</span>, <span class="help-kbd">ТУ-28</span>, <span class="help-kbd">Нормы /
+                  парк</span>, <span class="help-kbd">Импорт / Экспорт</span> (JSON).</li>
+              <li><strong>График месячный</strong>: вверху выбирается месяц, а на экране одновременно показаны две
+                таблицы друг под другом — сверху <strong>План</strong>, ниже <strong>Факт</strong>. Для Редакторов
+                доступны <span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, кнопки быстрого
+                ввода ремонтов (<span class="help-kbd">ТО2</span>, <span class="help-kbd">ТО3</span>, <span
+                  class="help-kbd">ТР1</span> и др. с автозаполнением длительности), отмена/возврат <span
+                  class="help-kbd">↺</span>/<span class="help-kbd">↻</span> и <span class="help-kbd">Сохранить</span>.
+              </li>
+              <li><strong>Исключение из статистики (столбец «Категория»)</strong>: кнопка <span
+                  class="help-kbd">–</span> прямо в строке локомотива в таблице месяца исключает его из отчётов и
+                статистики за этот месяц — например, на время крупных ремонтов (СР, КР) или вывода из эксплуатации
+                (действует сразу и для Плана, и для Факта). Повторное нажатие <span class="help-kbd">↺</span> возвращает
+                локомотив в учёт.</li>
+              <li><strong>График ремонтов</strong> и <strong>Сводка</strong>: долгосрочный график ремонтов (План/Факт)
+                по локомотивам и сводная таблица фактических ремонтов с фильтрами.</li>
+              <li><strong>Нормы / парк</strong>: настройка норм времени по видам ремонта (<em>Часы</em>) для тепловозов
+                и тяговых агрегатов, а также <em>План исправных</em> по месяцам (01–12).</li>
             </ul>
             <h4>Отчёт, Акты и ТУ-28</h4>
             <ul>
-              <li><strong>Отчет</strong>: сводка за месяц, добавление примечаний и выгрузка <span class="help-kbd">Отчет в Excel</span>.</li>
-              <li><strong>Акты</strong>: список ремонтов месяца для создания Актов тех. состояния и отметок <strong>«Сформирован акт»</strong> и <strong>«Создан заказ в SAP»</strong>.</li>
+              <li><strong>Отчет</strong>: формирование и выгрузка отчета по ремонтам за месяц (период - 26 число
+                предыдущего месяца - 25 число текущего месяца) <span class="help-kbd">Отчет в Excel</span>.</li>
+              <li><strong>Акты</strong>: формирование актов технического состояния текущих (внеплановых) ремонтов
+                отчетного периода и установка отметок <strong>«Сформирован акт»</strong> и <strong>«Создан заказ в
+                  SAP»</strong>.</li>
               <li><strong>ТУ-28</strong>: выберите месяц и строку ремонта в таблице:
                 <ul>
-                  <li><strong>Дополнительные работы</strong> — кнопка <span class="help-kbd">+ Добавить Доп. ремонт</span> (доступно Редакторам и пользователям с правом <strong>Зритель (+ТУ-28)</strong>; пункты сохраняются сразу на сервер).</li>
-                  <li><strong>Блокировать редактирование</strong> <em>(только Редактор)</em> — замораживает список доп. работ от случайного изменения или удаления.</li>
-                  <li>Кнопка <span class="help-kbd">Персонал</span> — выбор ответственных слесарей и мастеров (автоформат <code>Фамилия И. О.</code>).</li>
-                  <li>При выгрузке ТУ-28 в Excel автоматически подтягивается подходящий замер КП из модуля «Замер КП».</li>
+                  <li><strong>Дополнительные работы</strong> — кнопка <span class="help-kbd">+ Добавить Доп.
+                      ремонт</span> (доступно Редакторам и пользователям с правом <strong>Зритель (+ТУ-28)</strong>;
+                    пункты сохраняются сразу на сервер).</li>
+                  <li><strong>Блокировать редактирование</strong> <em>(только Редактор)</em> — замораживает список доп.
+                    работ от случайного изменения или удаления.</li>
+                  <li>Кнопка <span class="help-kbd">Персонал</span> — выбор ответственных слесарей и мастеров
+                    (автоформат <code>Фамилия И. О.</code>).</li>
+                  <li>При выгрузке ТУ-28 в Excel автоматически подтягивается подходящий замер КП из модуля «Замер КП».
+                  </li>
                 </ul>
               </li>
             </ul>
@@ -719,13 +1030,20 @@
 
           <section class="help-section" data-help-sec="zamer" style="display:none;">
             <h3>4. Модуль «Замер КП»</h3>
-            <p>Учёт замеров колёсных пар локомотивов, контроль допустимых параметров и расчёт сроков следующих замеров.</p>
+            <p>Учёт замеров колёсных пар локомотивов, контроль допустимых параметров и расчёт сроков следующих замеров.
+            </p>
             <ul>
-              <li><strong>Ввод замера</strong>: выберите <strong>Локомотив</strong> и <strong>Дату замера</strong> (существующий замер загрузится автоматически, для новой даты откроется пустой шаблон по осям для левой и правой стороны). Значения с превышением допусков подсвечиваются. Нажмите <span class="help-kbd">Сохранить</span>.</li>
-              <li><strong>КП данные</strong>: сводные параметры колёсных пар по версиям (<span class="help-kbd">Новые данные</span>).</li>
-              <li><strong>Архив замеров</strong>: поиск по дате, локомотиву и виду ремонта, сортировка (новые/старые), удаление записи, меню <span class="help-kbd">Импорт / экспорт ▾</span> (импорт/экспорт в Excel).</li>
+              <li><strong>Ввод замера</strong>: выберите <strong>Локомотив</strong> и <strong>Дату замера</strong>
+                (существующий замер загрузится автоматически, для новой даты откроется пустой шаблон по осям для левой и
+                правой стороны). Значения с превышением допусков подсвечиваются. Нажмите <span
+                  class="help-kbd">Сохранить</span>.</li>
+              <li><strong>КП данные</strong>: сводные параметры колёсных пар по версиям (<span class="help-kbd">Новые
+                  данные</span>).</li>
+              <li><strong>Архив замеров</strong>: поиск по дате, локомотиву и виду ремонта, сортировка (новые/старые),
+                удаление записи, меню <span class="help-kbd">Импорт / экспорт ▾</span> (импорт/экспорт в Excel).</li>
               <li><strong>Анализ износа</strong>: динамика и график изменения выбранного параметра КП за период.</li>
-              <li><strong>График замеров</strong>: расчёт крайнего срока (последний замер + 30 дней) и подбор ближайшего ремонта из Графика ППР с фильтром по типу локомотивов.</li>
+              <li><strong>График замеров</strong>: расчёт крайнего срока (последний замер + 30 дней) и подбор ближайшего
+                ремонта из Графика ППР с фильтром по типу локомотивов.</li>
               <li>Кнопка <span class="help-kbd">Нормы</span> — просмотр и настройка допусков.</li>
             </ul>
           </section>
@@ -736,12 +1054,20 @@
             <ul>
               <li><strong>Месяцы</strong>: заполнение табеля по сотрудникам за выбранный месяц.
                 <div class="help-callout" style="margin:8px 0;">
-                  <strong>Авто-продление отпуска:</strong> если поверх или внутри дней отпуска (<code>О</code>) ввести отметку больничного (<code>Б</code> или <code>БН</code>), табель сохранит больничный и автоматически продлит отпуск на количество перекрытых дней.
+                  <strong>Авто-продление отпуска:</strong> если поверх или внутри дней отпуска (<code>О</code>) ввести
+                  отметку больничного (<code>Б</code> или <code>БН</code>), табель сохранит больничный и автоматически
+                  продлит отпуск на количество перекрытых дней.
                 </div>
               </li>
               <li><strong>Сотрудники</strong>: ведение штатного списка и параметров табеля.</li>
-              <li><strong>Отпуска</strong>: сводная таблица по 3 периодам (<code>Начало</code>, <code>Окончание</code>, <code>Дни</code>) в режиме просмотра — автоматически загружает актуальные периоды из модуля <strong>«График отпусков»</strong>.</li>
-              <li><strong>Выгрузки в Excel</strong>: меню <span class="help-kbd">Молоко</span> (<em>Компенсация (План)</em>, <em>Выдача (План)</em>, <em>Выдача (Факт)</em>, <em>Не засчитанные дни</em> с корректным учётом переносов выходных) и меню <span class="help-kbd">Отчет</span> (<em>Отпуска</em>, <em>Отпуска внеплановые</em>, <em>Отпуск б/с</em>, <em>Учебный отпуск</em>, <em>Больничный</em>).</li>
+              <li><strong>Отпуска</strong>: сводная таблица по 3 периодам (<code>Начало</code>, <code>Окончание</code>,
+                <code>Дни</code>) в режиме просмотра — автоматически загружает актуальные периоды из модуля
+                <strong>«График отпусков»</strong>.
+              </li>
+              <li><strong>Выгрузки в Excel</strong>: меню <span class="help-kbd">Молоко</span> (<em>Компенсация
+                  (План)</em>, <em>Выдача (План)</em>, <em>Выдача (Факт)</em>, <em>Не засчитанные дни</em> с корректным
+                учётом переносов выходных) и меню <span class="help-kbd">Отчет</span> (<em>Отпуска</em>, <em>Отпуска
+                  внеплановые</em>, <em>Отпуск б/с</em>, <em>Учебный отпуск</em>, <em>Больничный</em>).</li>
             </ul>
           </section>
 
@@ -752,13 +1078,24 @@
               <li><strong>График отпусков &lt;год&gt;</strong>:
                 <ul>
                   <li>Ввод дат начала и окончания по месяцам с автоподсчётом дней и кружочками-индикаторами.</li>
-                  <li><strong>Дополнительные периоды</strong>: наведите курсор на ФИО сотрудника и нажмите появившуюся кнопку <span class="help-kbd">+</span>, чтобы добавить ещё одну строку периода (удалить — <span class="help-kbd">✕</span>).</li>
-                  <li>Кнопка <span class="help-kbd">Фильтры ▾</span>: <em>Скрыть кружочки</em>, <em>Учитывать прошлый год в факте</em>, <em>Скрыть увольняемых</em>.</li>
-                  <li><span class="help-kbd">Праздники</span> — настройка нерабочих праздничных дней по месяцам; <span class="help-kbd">Версии</span> — сохранение и переключение проектов графика; <span class="help-kbd">Очистить</span> (<span class="help-kbd">Delete</span>/<span class="help-kbd">Backspace</span>); <span class="help-kbd">Экспорт в Excel</span>.</li>
+                  <li><strong>Дополнительные периоды</strong>: наведите курсор на ФИО сотрудника и нажмите появившуюся
+                    кнопку <span class="help-kbd">+</span>, чтобы добавить ещё одну строку периода (удалить — <span
+                      class="help-kbd">✕</span>).</li>
+                  <li>Кнопка <span class="help-kbd">Фильтры ▾</span>: <em>Скрыть кружочки</em>, <em>Учитывать прошлый
+                      год в факте</em>, <em>Скрыть увольняемых</em>.</li>
+                  <li><span class="help-kbd">Праздники</span> — настройка нерабочих праздничных дней по месяцам; <span
+                      class="help-kbd">Версии</span> — сохранение и переключение проектов графика; <span
+                      class="help-kbd">Очистить</span> (<span class="help-kbd">Delete</span>/<span
+                      class="help-kbd">Backspace</span>); <span class="help-kbd">Экспорт в Excel</span>.</li>
                 </ul>
               </li>
-              <li><strong>Архив отпусков</strong>: фильтры по <strong>Году</strong> и <strong>ФИО сотрудника</strong> (<span class="help-kbd">Сбросить</span>), прямое редактирование дат в таблице (дни пересчитываются автоматически), <span class="help-kbd">Сохранить архив</span>, <span class="help-kbd">Шаблон Excel</span>, <span class="help-kbd">Импорт из Excel</span> и <span class="help-kbd">Экспорт в Excel</span>.</li>
-              <li><strong>История по годам</strong>: шахматка анализа сезонности отпусков (летние / зимние / демисезон).</li>
+              <li><strong>Архив отпусков</strong>: фильтры по <strong>Году</strong> и <strong>ФИО сотрудника</strong>
+                (<span class="help-kbd">Сбросить</span>), прямое редактирование дат в таблице (дни пересчитываются
+                автоматически), <span class="help-kbd">Сохранить архив</span>, <span class="help-kbd">Шаблон
+                  Excel</span>, <span class="help-kbd">Импорт из Excel</span> и <span class="help-kbd">Экспорт в
+                  Excel</span>.</li>
+              <li><strong>История по годам</strong>: шахматка анализа сезонности отпусков (летние / зимние / демисезон).
+              </li>
             </ul>
           </section>
 
@@ -766,11 +1103,25 @@
             <h3>7. Модуль «Обучение»</h3>
             <p>Учёт сроков обучения, аттестаций, протоколов и номеров удостоверений сотрудников.</p>
             <ul>
-              <li><strong>Вкладки режимов</strong>: <span class="help-kbd">Даты</span>, <span class="help-kbd">Протоколы</span>, <span class="help-kbd">№ удостоверений</span>. Просроченные и истекающие в ближайшие 30 дней сроки выделяются цветом.</li>
-              <li><strong>Автодублирование «не годен» / «не требуется»</strong>: при вводе этих статусов во вкладке <strong>№ удостоверений</strong> они автоматически копируются во вкладки <strong>Даты</strong> и <strong>Протоколы</strong> и подсвечиваются спокойным серым цветом.</li>
-              <li><strong>Копипаст как в Excel</strong>: выделяйте прямоугольный диапазон ячеек мышкой (или через <span class="help-kbd">Shift</span>), используйте <span class="help-kbd">Ctrl+C</span> для копирования, <span class="help-kbd">Ctrl+V</span> для вставки (одно значение заполнит весь выделенный диапазон, таблица вставится по ячейкам) и <span class="help-kbd">Delete</span>/<span class="help-kbd">Backspace</span> для очистки.</li>
-              <li><strong>Изменение порядка</strong>: перетаскивайте строки сотрудников за значок <span class="help-kbd">☰</span>, а в окне <span class="help-kbd">Настройка колонок</span> меняйте порядок столбцов кнопками <span class="help-kbd">▲</span> / <span class="help-kbd">▼</span> или перетаскиванием.</li>
-              <li>После всех изменений нажмите <span class="help-kbd">Сохранить</span> (автосохранение отключено, при выходе с правками сработает запрос подтверждения).</li>
+              <li><strong>Вкладки режимов</strong>: <span class="help-kbd">Даты</span>, <span
+                  class="help-kbd">Протоколы</span>, <span class="help-kbd">№ удостоверений</span>. Просроченные и
+                истекающие в ближайшие 30 дней сроки выделяются цветом.</li>
+              <li><strong>Автодублирование «не годен» / «не требуется»</strong>: при вводе этих статусов во вкладке
+                <strong>№ удостоверений</strong> они автоматически копируются во вкладки <strong>Даты</strong> и
+                <strong>Протоколы</strong> и подсвечиваются спокойным серым цветом.
+              </li>
+              <li><strong>Копипаст как в Excel</strong>: выделяйте прямоугольный диапазон ячеек мышкой (или через <span
+                  class="help-kbd">Shift</span>), используйте <span class="help-kbd">Ctrl+C</span> для копирования,
+                <span class="help-kbd">Ctrl+V</span> для вставки (одно значение заполнит весь выделенный диапазон,
+                таблица вставится по ячейкам) и <span class="help-kbd">Delete</span>/<span
+                  class="help-kbd">Backspace</span> для очистки.
+              </li>
+              <li><strong>Изменение порядка</strong>: перетаскивайте строки сотрудников за значок <span
+                  class="help-kbd">☰</span>, а в окне <span class="help-kbd">Настройка колонок</span> меняйте порядок
+                столбцов кнопками <span class="help-kbd">▲</span> / <span class="help-kbd">▼</span> или перетаскиванием.
+              </li>
+              <li>После всех изменений нажмите <span class="help-kbd">Сохранить</span> (автосохранение отключено, при
+                выходе с правками сработает запрос подтверждения).</li>
             </ul>
           </section>
 
@@ -778,11 +1129,18 @@
             <h3>8. Модуль «АЛСН»</h3>
             <p>Контроль приборов безопасности на локомотивах и учёт складского резерва ПБ.</p>
             <ul>
-              <li><strong>Локомотивы</strong>: привязка типов и номеров приборов к локомотивам (автоматически обновляет место нахождения прибора в общем списке).</li>
-              <li><strong>Список ПБ</strong>: таблица всех приборов с датой поверки, периодичностью, следующей датой поверки, местом нахождения и отметкой <strong>В ремонте</strong>.</li>
-              <li><strong>Фильтры</strong>: по номеру, типу прибора, <strong>периоду следующей проверки (с — по)</strong>, месту нахождения, статусу ремонта и кнопка <span class="help-kbd">Сбросить</span>.</li>
-              <li><strong>Сортировка</strong>: клик по заголовку любого столбца в таблице «Список ПБ» сортирует строки по возрастанию/убыванию.</li>
-              <li>Для Редакторов: <span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, <span class="help-kbd">↺</span>/<span class="help-kbd">↻</span>, <span class="help-kbd">Обновить</span> и <span class="help-kbd">Сохранить</span>.</li>
+              <li><strong>Локомотивы</strong>: привязка типов и номеров приборов к локомотивам (автоматически обновляет
+                место нахождения прибора в общем списке).</li>
+              <li><strong>Список ПБ</strong>: таблица всех приборов с датой поверки, периодичностью, следующей датой
+                поверки, местом нахождения и отметкой <strong>В ремонте</strong>.</li>
+              <li><strong>Фильтры</strong>: по номеру, типу прибора, <strong>периоду следующей проверки (с —
+                  по)</strong>, месту нахождения, статусу ремонта и кнопка <span class="help-kbd">Сбросить</span>.</li>
+              <li><strong>Сортировка</strong>: клик по заголовку любого столбца в таблице «Список ПБ» сортирует строки
+                по возрастанию/убыванию.</li>
+              <li>Для Редакторов: <span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, <span
+                  class="help-kbd">↺</span>/<span class="help-kbd">↻</span>, <span class="help-kbd">Обновить</span> и
+                <span class="help-kbd">Сохранить</span>.
+              </li>
             </ul>
           </section>
 
@@ -790,10 +1148,14 @@
             <h3>9. Модуль «Оборудование»</h3>
             <p>Журналы учёта, осмотра и технического освидетельствования оборудования и инструмента.</p>
             <ul>
-              <li><strong>Две вкладки</strong>: <span class="help-kbd">Домкраты (Журнал учета и осмотра)</span> и <span class="help-kbd">Электроинструмент и оснастка</span>.</li>
-              <li><strong>Фильтры</strong>: по категории, состоянию (<em>Только просроченные</em>, <em>Скоро срок (след. месяц)</em>, <em>В норме (действует)</em>, <em>В ремонте</em>) и месяцу проверки + кнопка <span class="help-kbd">Сбросить</span>.</li>
+              <li><strong>Две вкладки</strong>: <span class="help-kbd">Домкраты (Журнал учета и осмотра)</span> и <span
+                  class="help-kbd">Электроинструмент и оснастка</span>.</li>
+              <li><strong>Фильтры</strong>: по категории, состоянию (<em>Только просроченные</em>, <em>Скоро срок (след.
+                  месяц)</em>, <em>В норме (действует)</em>, <em>В ремонте</em>) и месяцу проверки + кнопка <span
+                  class="help-kbd">Сбросить</span>.</li>
               <li>Отметка <strong>«В ремонте»</strong> исключает позицию из списка просрочек на главной странице.</li>
-              <li>Добавление строк кнопкой <span class="help-kbd">+ Добавить</span>, ручное сохранение и защита от выхода с несохранёнными изменениями.</li>
+              <li>Добавление строк кнопкой <span class="help-kbd">+ Добавить</span>, ручное сохранение и защита от
+                выхода с несохранёнными изменениями.</li>
             </ul>
           </section>
 
@@ -801,9 +1163,15 @@
             <h3>10. Модуль «Справочник»</h3>
             <p>Единая база норм времени, сотрудников и парка локомотивов, используемая во всех модулях комплекса.</p>
             <ul>
-              <li><strong>Нормы времени</strong>: справочник трудоёмкости и продолжительности ремонтов (используется в Графике ППР).</li>
-              <li><strong>Сотрудники</strong>: ведение общего списка персонала (<span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, кнопка <span class="help-kbd">Копировать</span> / <span class="help-kbd">Ctrl+C</span>).</li>
-              <li><strong>Локомотивы</strong>: реестр локомотивов парка (<span class="help-kbd">Добавить локомотив</span>, пометка на удаление <span class="help-kbd">Удалить</span>, <span class="help-kbd">Восстановить</span>, <span class="help-kbd">Окончательно удалить</span>).</li>
+              <li><strong>Нормы времени</strong>: справочник трудоёмкости и продолжительности ремонтов (используется в
+                Графике ППР).</li>
+              <li><strong>Сотрудники</strong>: ведение общего списка персонала (<span class="help-kbd">+ строку</span>,
+                <span class="help-kbd">- строку</span>, кнопка <span class="help-kbd">Копировать</span> / <span
+                  class="help-kbd">Ctrl+C</span>).
+              </li>
+              <li><strong>Локомотивы</strong>: реестр локомотивов парка (<span class="help-kbd">Добавить
+                  локомотив</span>, пометка на удаление <span class="help-kbd">Удалить</span>, <span
+                  class="help-kbd">Восстановить</span>, <span class="help-kbd">Окончательно удалить</span>).</li>
               <li>Все правки фиксируются по кнопке <span class="help-kbd">Сохранить</span>.</li>
             </ul>
           </section>
@@ -1024,7 +1392,7 @@
       const isUpcoming = activeMode === 'upcoming';
       const items = (isUpcoming ? category.upcoming_items : category.items) || [];
       const noData = category.no_data_items || [];
-      
+
       if (items.length === 0) {
         let emptyMsg = isUpcoming
           ? '✅ До конца следующего месяца замеров колесных пар тепловозов не ожидается.'
@@ -1051,9 +1419,9 @@
           <td style="color:#475569;">${esc(item.last_date_str)}</td>
           <td style="${isUpcoming ? 'color:#b45309; font-weight:600;' : 'color:#b91c1c; font-weight:600;'}">${esc(item.limit_date_str)}</td>
           <td>
-            ${isUpcoming 
-              ? `<span class="upcoming-badge-pill">${item.days_remaining} дн.</span>` 
-              : `<span class="overdue-badge-pill">${item.days_overdue} дн.</span>`}
+            ${isUpcoming
+          ? `<span class="upcoming-badge-pill">${item.days_remaining} дн.</span>`
+          : `<span class="overdue-badge-pill">${item.days_overdue} дн.</span>`}
           </td>
           <td style="text-align:right;">
             <a class="overdue-action-btn" href="${item.url}">Внести замер &rarr;</a>
@@ -1136,9 +1504,9 @@
           <td style="color:#475569;">${esc(item.verification_date_str || '-')}</td>
           <td style="${isUpcoming ? 'color:#b45309; font-weight:600;' : 'color:#b91c1c; font-weight:600;'}">${esc(item.limit_date_str)}</td>
           <td>
-            ${isUpcoming 
-              ? `<span class="upcoming-badge-pill">${item.days_remaining} дн.</span>` 
-              : `<span class="overdue-badge-pill">${item.days_overdue} дн.</span>`}
+            ${isUpcoming
+          ? `<span class="upcoming-badge-pill">${item.days_remaining} дн.</span>`
+          : `<span class="overdue-badge-pill">${item.days_overdue} дн.</span>`}
           </td>
           <td style="text-align:right;">
             <a class="overdue-action-btn" href="${item.url}">Открыть АЛСН &rarr;</a>
@@ -1225,9 +1593,9 @@
           <td style="color:#475569; font-size:12px;">${esc(item.test_type || 'Техническое освидетельствование')}</td>
           <td style="${isUpcoming ? 'color:#b45309; font-weight:600;' : 'color:#b91c1c; font-weight:600;'}">${esc(item.limit_date_str)}</td>
           <td>
-            ${isUpcoming 
-              ? `<span class="upcoming-badge-pill">${item.days_remaining} дн.</span>` 
-              : `<span class="overdue-badge-pill">${item.days_overdue} дн.</span>`}
+            ${isUpcoming
+          ? `<span class="upcoming-badge-pill">${item.days_remaining} дн.</span>`
+          : `<span class="overdue-badge-pill">${item.days_overdue} дн.</span>`}
           </td>
           <td style="text-align:right;">
             <a class="overdue-action-btn" href="${item.url}">Открыть модуль &rarr;</a>
@@ -1400,7 +1768,7 @@
     }
 
     // Закрытие окна по нажатию клавиши Escape
-    document.addEventListener('keydown', function(event) {
+    document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
         closeOverdueModal();
         closeHelpModal();
@@ -1408,4 +1776,5 @@
     });
   </script>
 </body>
+
 </html>
