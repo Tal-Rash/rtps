@@ -142,11 +142,19 @@ def _cookie_value(user_id: str, role: str, modules: str, full_name: str) -> str:
     sig = hmac.new(sec.encode(), raw.encode(), hashlib.sha256).hexdigest()
     return f"{raw}|{sig}"
 
+MSK_TZ = dt.timezone(dt.timedelta(hours=3))
+
+
+def msk_now() -> dt.datetime:
+    """Возвращает текущее время в часовом поясе Москвы (UTC+3)."""
+    return dt.datetime.now(MSK_TZ).replace(tzinfo=None)
+
+
 def _session_max_age(role: str, modules: str) -> int:
     tokens = {part.strip() for part in str(modules or "").split(",") if part.strip()}
     if role == "admin" or "admin" in tokens:
         return SESSION_TTL_SECONDS
-    now = dt.datetime.now()
+    now = msk_now()
     tomorrow = now.date() + dt.timedelta(days=1)
     midnight = dt.datetime.combine(tomorrow, dt.time.min)
     return max(60, int((midnight - now).total_seconds()))
@@ -389,7 +397,7 @@ async def login_post(request: Request, response: Response, password: str = Form(
         if client_ip in FAILED_ATTEMPTS: del FAILED_ATTEMPTS[client_ip]
         
         with sqlite3.connect(DB_FILE) as conn:
-            conn.execute("INSERT INTO login_logs (user_name, login_time) VALUES (?, ?)", (user[1], dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+            conn.execute("INSERT INTO login_logs (user_name, login_time) VALUES (?, ?)", (user[1], msk_now().strftime("%Y-%m-%d %H:%M:%S")))
             
         cookie_val = _cookie_value(str(user[0]), user[2], user[3] or "", user[1])
         redirect = RedirectResponse(next_url or "/", status_code=303)
