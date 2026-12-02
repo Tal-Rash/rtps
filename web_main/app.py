@@ -317,7 +317,7 @@ async def home_page(request: Request):
         
     context = {
         "request": request,
-        "STARTED_AT": dt.datetime.now().strftime("%d.%m.%Y %H:%M"),
+        "STARTED_AT": msk_now().strftime("%d.%m.%Y %H:%M"),
         "AUTH_BADGE": auth_badge,
         "USERS_LINK": users_link,
         "PENDING_USERS_COUNT": pending_users_count,

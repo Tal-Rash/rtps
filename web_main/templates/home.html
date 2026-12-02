@@ -338,6 +338,134 @@
       .hero { flex-direction:column; align-items:flex-start; }
       .top-right { align-items:flex-start; }
       .title { font-size:28px; }
+      .help-layout { flex-direction:column !important; }
+      .help-sidebar { width:100% !important; border-right:none !important; border-bottom:1px solid var(--line); display:flex; overflow-x:auto; padding:8px 12px !important; gap:6px; flex-shrink:0; }
+      .help-nav-btn { white-space:nowrap; width:auto !important; }
+    }
+    /* Стили кнопки и модального окна «Помощь» */
+    .help-btn {
+      background: #ffffff;
+      color: #1d4ed8;
+      border: 1px solid #93c5fd;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 700;
+      transition: background .15s ease, border-color .15s ease, transform .15s ease;
+    }
+    .help-btn:hover {
+      background: #eff6ff;
+      border-color: #60a5fa;
+      transform: translateY(-1px);
+    }
+    .help-modal-card {
+      max-width: 980px;
+      height: 85vh;
+    }
+    .help-layout {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .help-sidebar {
+      width: 245px;
+      flex-shrink: 0;
+      background: #f8fafc;
+      border-right: 1px solid var(--line);
+      padding: 14px 10px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .help-nav-btn {
+      width: 100%;
+      text-align: left;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #334155;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s, color .15s, border-color .15s;
+    }
+    .help-nav-btn:hover {
+      background: #eef4ff;
+      color: #1d4ed8;
+    }
+    .help-nav-btn.active {
+      background: #276ef1;
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(39,110,241,.25);
+    }
+    .help-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px 28px;
+      line-height: 1.55;
+      font-size: 14px;
+      color: #1e293b;
+    }
+    .help-content h3 {
+      margin: 0 0 12px;
+      font-size: 20px;
+      color: #0f172a;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 8px;
+    }
+    .help-content h4 {
+      margin: 18px 0 8px;
+      font-size: 15px;
+      color: #1d4ed8;
+    }
+    .help-content ul, .help-content ol {
+      margin: 6px 0 12px;
+      padding-left: 22px;
+    }
+    .help-content li {
+      margin-bottom: 6px;
+    }
+    .help-callout {
+      padding: 12px 14px;
+      border-radius: 10px;
+      margin: 12px 0;
+      font-size: 13.5px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      color: #1e3a8a;
+    }
+    .help-callout.warn {
+      border-color: #fde68a;
+      background: #fffbeb;
+      color: #92400e;
+    }
+    .help-kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+    .help-search {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      font: inherit;
+      font-size: 13px;
+      width: 240px;
+      max-width: 100%;
+      background: #fff;
+    }
+    .help-search:focus {
+      outline: none;
+      border-color: #276ef1;
+      box-shadow: 0 0 0 2px rgba(39,110,241,.15);
     }
   </style>
 </head>
@@ -353,6 +481,7 @@
           {{ OVERDUE_BUTTON | safe }}
           {{ USERS_LINK | safe }}
           {{ LOGS_LINK | safe }}
+          <button id="helpBtn" class="badge help-btn" type="button" onclick="openHelpModal()" title="Руководство пользователя">❓ Помощь</button>
           <a class="badge" href="/logout">Выйти</a>
         </div>
         <div class="badge">{{AUTH_BADGE}}</div>
@@ -488,6 +617,202 @@
           <button class="btn-secondary" type="button" onclick="refreshOverdueData()">Обновить данные</button>
           <button class="btn-primary" type="button" onclick="closeOverdueModal()">Закрыть</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модальное окно руководства пользователя с подразделами -->
+  <div id="helpModal" class="modal-backdrop" style="display:none;" onclick="handleHelpBackdropClick(event)">
+    <div class="modal-card help-modal-card" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+      <div class="modal-header" style="gap:12px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span style="font-size:22px;">📘</span>
+          <h2 id="helpModalTitle" style="margin:0; font-size:19px; font-weight:700;">Руководство пользователя RTPS</h2>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; margin-left:auto;">
+          <input id="helpSearchInput" class="help-search" type="text" placeholder="Поиск по инструкции..." oninput="filterHelpSections(this.value)">
+          <button class="modal-close-btn" type="button" onclick="closeHelpModal()" aria-label="Закрыть">&times;</button>
+        </div>
+      </div>
+
+      <div class="help-layout">
+        <nav class="help-sidebar" id="helpSidebar" aria-label="Подразделы руководства">
+          <button type="button" class="help-nav-btn active" data-help-sec="access" onclick="switchHelpSection('access')">1. Доступ и сохранение</button>
+          <button type="button" class="help-nav-btn" data-help-sec="home" onclick="switchHelpSection('home')">2. Главная и сроки</button>
+          <button type="button" class="help-nav-btn" data-help-sec="ppr" onclick="switchHelpSection('ppr')">3. График ППР</button>
+          <button type="button" class="help-nav-btn" data-help-sec="zamer" onclick="switchHelpSection('zamer')">4. Замер КП</button>
+          <button type="button" class="help-nav-btn" data-help-sec="tabel" onclick="switchHelpSection('tabel')">5. Табель учета</button>
+          <button type="button" class="help-nav-btn" data-help-sec="otpusk" onclick="switchHelpSection('otpusk')">6. График отпусков</button>
+          <button type="button" class="help-nav-btn" data-help-sec="edu" onclick="switchHelpSection('edu')">7. Обучение</button>
+          <button type="button" class="help-nav-btn" data-help-sec="alsn" onclick="switchHelpSection('alsn')">8. АЛСН</button>
+          <button type="button" class="help-nav-btn" data-help-sec="equipment" onclick="switchHelpSection('equipment')">9. Оборудование</button>
+          <button type="button" class="help-nav-btn" data-help-sec="spravochnik" onclick="switchHelpSection('spravochnik')">10. Справочник</button>
+        </nav>
+
+        <div class="help-content" id="helpContent">
+          <section class="help-section" data-help-sec="access">
+            <h3>1. Вход, роли пользователей и сохранение данных</h3>
+            <h4>Авторизация и запрос доступа</h4>
+            <ul>
+              <li>Вход в комплекс выполняется по паролю на странице авторизации.</li>
+              <li>Если у вас ещё нет доступа или вы забыли пароль, нажмите <span class="help-kbd">Запросить доступ / Восстановить пароль</span>, введите ФИО и пароль (не короче 8 символов, с буквами и минимум одной заглавной буквой). Доступ активирует администратор.</li>
+              <li>У <strong>Зрителей</strong> и <strong>Редакторов</strong> сессия действует до конца текущего дня (до 00:00 по МСК), у <strong>Администратора</strong> — 7 дней.</li>
+            </ul>
+            <h4>Уровни доступа (настраиваются по каждому модулю)</h4>
+            <ul>
+              <li>👁 <strong>Зритель</strong> — просмотр таблиц, фильтры, сортировка и выгрузка отчётов в Excel. Редактирование и удаление недоступны.</li>
+              <li>🛠 <strong>Зритель (+ТУ-28)</strong> — специальное право для модуля <strong>График ППР</strong>: просмотр графика и право вводить/удалять <strong>дополнительные работы</strong> в окне ТУ-28 (пока запись не заблокирована Редактором).</li>
+              <li>✏️ <strong>Редактор</strong> — полный доступ к вводу, изменению, удалению и сохранению данных.</li>
+              <li>🛡 <strong>Администратор</strong> — полный доступ ко всем модулям, а также к разделам <strong>«Управление доступом»</strong> и <strong>«Журнал»</strong>.</li>
+            </ul>
+            <div class="help-callout warn">
+              <strong>Сохранение данных и защита от потери правок:</strong> во всех основных модулях автосохранение отключено — изменения записываются после нажатия кнопки <span class="help-kbd">Сохранить</span> (в архиве отпусков — <span class="help-kbd">Сохранить архив</span>). При попытке закрыть страницу или сменить раздел с несохранёнными правками появится запрос: <strong>Сохранить / Не сохранять / Отмена</strong>.<br>
+              В большинстве таблиц работают отмена и возврат действий — <span class="help-kbd">↺</span> / <span class="help-kbd">↻</span> (<span class="help-kbd">Ctrl+Z</span> / <span class="help-kbd">Ctrl+Y</span>).
+            </div>
+          </section>
+
+          <section class="help-section" data-help-sec="home" style="display:none;">
+            <h3>2. Главная страница и контроль сроков</h3>
+            <p>На стартовой странице отображаются карточки доступных вам модулей комплекса и панель оперативного контроля сроков в шапке.</p>
+            <h4>Кнопки контроля сроков</h4>
+            <ul>
+              <li>🟡 <span class="help-kbd">Внимание</span> — объекты, у которых срок замера или проверки наступает в текущем или следующем месяце.</li>
+              <li>🔴 <span class="help-kbd">Просрочки</span> — позиции с уже превышенным регламентным интервалом.</li>
+            </ul>
+            <p>Контроль автоматически отслеживает три направления:</p>
+            <ol>
+              <li><strong>Замеры КП</strong> — регламент повторного замера не реже 1 раза в 30 дней.</li>
+              <li><strong>Приборы АЛСН</strong> — даты следующей поверки приборов безопасности (в том числе приборы в ремонте и без даты).</li>
+              <li><strong>Оборудование</strong> — сроки осмотра и освидетельствования домкратов, электроинструмента и оснастки.</li>
+            </ol>
+            <div class="help-callout">
+              Из окна контроля сроков можно нажать кнопку справа от строки, чтобы сразу перейти к нужному локомотиву или модулю. Администратору в шапке также доступны <span class="help-kbd">Управление доступом</span> (со счётчиком новых заявок) и <span class="help-kbd">Журнал</span> (время входа по МСК).
+            </div>
+          </section>
+
+          <section class="help-section" data-help-sec="ppr" style="display:none;">
+            <h3>3. Модуль «График ППР»</h3>
+            <p>Предназначен для планирования и фактического учёта ремонтов локомотивов, формирования отчётов, актов и форм ТУ-28.</p>
+            <h4>Интерфейс и работа с графиком</h4>
+            <ul>
+              <li><strong>Выбор года</strong> вверху: переключение между архивами прошлых лет и планами на будущий год.</li>
+              <li><strong>Разделы</strong>: <span class="help-kbd">График месячный</span>, <span class="help-kbd">График ремонтов</span>, <span class="help-kbd">Сводка</span>, <span class="help-kbd">Отчет</span>, <span class="help-kbd">Акты</span>, <span class="help-kbd">ТУ-28</span>, <span class="help-kbd">Нормы / парк</span>, <span class="help-kbd">Импорт / Экспорт</span> (JSON).</li>
+              <li>На вкладке месяцев переключаются таблицы <strong>ПЛАН</strong> и <strong>ФАКТ</strong>. Для Редакторов доступны <span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, кнопки быстрого ввода ремонтов (<span class="help-kbd">ТО2</span>, <span class="help-kbd">ТО3</span>, <span class="help-kbd">ТР1</span> и др. с автозаполнением длительности), отмена/возврат <span class="help-kbd">↺</span>/<span class="help-kbd">↻</span> и <span class="help-kbd">Сохранить</span>.</li>
+              <li><strong>Нормы / парк</strong>: настройка нормативов и учёт категории/вывода локомотива из статистики на время крупных ремонтов (СР, КР) или неэксплуатации.</li>
+            </ul>
+            <h4>Отчёт, Акты и ТУ-28</h4>
+            <ul>
+              <li><strong>Отчет</strong>: сводка за месяц, добавление примечаний и выгрузка <span class="help-kbd">Отчет в Excel</span>.</li>
+              <li><strong>Акты</strong>: список ремонтов месяца для создания Актов тех. состояния и отметок <strong>«Сформирован акт»</strong> и <strong>«Создан заказ в SAP»</strong>.</li>
+              <li><strong>ТУ-28</strong>: выберите месяц и строку ремонта в таблице:
+                <ul>
+                  <li><strong>Дополнительные работы</strong> — кнопка <span class="help-kbd">+ Добавить Доп. ремонт</span> (доступно Редакторам и пользователям с правом <strong>Зритель (+ТУ-28)</strong>; пункты сохраняются сразу на сервер).</li>
+                  <li><strong>Блокировать редактирование</strong> <em>(только Редактор)</em> — замораживает список доп. работ от случайного изменения или удаления.</li>
+                  <li>Кнопка <span class="help-kbd">Персонал</span> — выбор ответственных слесарей и мастеров (автоформат <code>Фамилия И. О.</code>).</li>
+                  <li>При выгрузке ТУ-28 в Excel автоматически подтягивается подходящий замер КП из модуля «Замер КП».</li>
+                </ul>
+              </li>
+            </ul>
+          </section>
+
+          <section class="help-section" data-help-sec="zamer" style="display:none;">
+            <h3>4. Модуль «Замер КП»</h3>
+            <p>Учёт замеров колёсных пар локомотивов, контроль допустимых параметров и расчёт сроков следующих замеров.</p>
+            <ul>
+              <li><strong>Ввод замера</strong>: выберите <strong>Локомотив</strong> и <strong>Дату замера</strong> (существующий замер загрузится автоматически, для новой даты откроется пустой шаблон по осям для левой и правой стороны). Значения с превышением допусков подсвечиваются. Нажмите <span class="help-kbd">Сохранить</span>.</li>
+              <li><strong>КП данные</strong>: сводные параметры колёсных пар по версиям (<span class="help-kbd">Новые данные</span>).</li>
+              <li><strong>Архив замеров</strong>: поиск по дате, локомотиву и виду ремонта, сортировка (новые/старые), удаление записи, меню <span class="help-kbd">Импорт / экспорт ▾</span> (импорт/экспорт в Excel).</li>
+              <li><strong>Анализ износа</strong>: динамика и график изменения выбранного параметра КП за период.</li>
+              <li><strong>График замеров</strong>: расчёт крайнего срока (последний замер + 30 дней) и подбор ближайшего ремонта из Графика ППР с фильтром по типу локомотивов.</li>
+              <li>Кнопка <span class="help-kbd">Нормы</span> — просмотр и настройка допусков.</li>
+            </ul>
+          </section>
+
+          <section class="help-section" data-help-sec="tabel" style="display:none;">
+            <h3>5. Модуль «Табель учета»</h3>
+            <p>Учёт рабочего времени, отпусков, больничных и расчёт выдачи молока.</p>
+            <ul>
+              <li><strong>Месяцы</strong>: заполнение табеля по сотрудникам за выбранный месяц.
+                <div class="help-callout" style="margin:8px 0;">
+                  <strong>Авто-продление отпуска:</strong> если поверх или внутри дней отпуска (<code>О</code>) ввести отметку больничного (<code>Б</code> или <code>БН</code>), табель сохранит больничный и автоматически продлит отпуск на количество перекрытых дней.
+                </div>
+              </li>
+              <li><strong>Сотрудники</strong>: ведение штатного списка и параметров табеля.</li>
+              <li><strong>Отпуска</strong>: сводная таблица по 3 периодам (<code>Начало</code>, <code>Окончание</code>, <code>Дни</code>) в режиме просмотра — автоматически загружает актуальные периоды из модуля <strong>«График отпусков»</strong>.</li>
+              <li><strong>Выгрузки в Excel</strong>: меню <span class="help-kbd">Молоко</span> (<em>Компенсация (План)</em>, <em>Выдача (План)</em>, <em>Выдача (Факт)</em>, <em>Не засчитанные дни</em> с корректным учётом переносов выходных) и меню <span class="help-kbd">Отчет</span> (<em>Отпуска</em>, <em>Отпуска внеплановые</em>, <em>Отпуск б/с</em>, <em>Учебный отпуск</em>, <em>Больничный</em>).</li>
+            </ul>
+          </section>
+
+          <section class="help-section" data-help-sec="otpusk" style="display:none;">
+            <h3>6. Модуль «График отпусков»</h3>
+            <p>Планирование отпусков сотрудников по месяцам, работа с версиями и архивом прошлых лет.</p>
+            <ul>
+              <li><strong>График отпусков &lt;год&gt;</strong>:
+                <ul>
+                  <li>Ввод дат начала и окончания по месяцам с автоподсчётом дней и кружочками-индикаторами.</li>
+                  <li><strong>Дополнительные периоды</strong>: наведите курсор на ФИО сотрудника и нажмите появившуюся кнопку <span class="help-kbd">+</span>, чтобы добавить ещё одну строку периода (удалить — <span class="help-kbd">✕</span>).</li>
+                  <li>Кнопка <span class="help-kbd">Фильтры ▾</span>: <em>Скрыть кружочки</em>, <em>Учитывать прошлый год в факте</em>, <em>Скрыть увольняемых</em>.</li>
+                  <li><span class="help-kbd">Праздники</span> — настройка нерабочих праздничных дней по месяцам; <span class="help-kbd">Версии</span> — сохранение и переключение проектов графика; <span class="help-kbd">Очистить</span> (<span class="help-kbd">Delete</span>/<span class="help-kbd">Backspace</span>); <span class="help-kbd">Экспорт в Excel</span>.</li>
+                </ul>
+              </li>
+              <li><strong>Архив отпусков</strong>: фильтры по <strong>Году</strong> и <strong>ФИО сотрудника</strong> (<span class="help-kbd">Сбросить</span>), прямое редактирование дат в таблице (дни пересчитываются автоматически), <span class="help-kbd">Сохранить архив</span>, <span class="help-kbd">Шаблон Excel</span>, <span class="help-kbd">Импорт из Excel</span> и <span class="help-kbd">Экспорт в Excel</span>.</li>
+              <li><strong>История по годам</strong>: шахматка анализа сезонности отпусков (летние / зимние / демисезон).</li>
+            </ul>
+          </section>
+
+          <section class="help-section" data-help-sec="edu" style="display:none;">
+            <h3>7. Модуль «Обучение»</h3>
+            <p>Учёт сроков обучения, аттестаций, протоколов и номеров удостоверений сотрудников.</p>
+            <ul>
+              <li><strong>Вкладки режимов</strong>: <span class="help-kbd">Даты</span>, <span class="help-kbd">Протоколы</span>, <span class="help-kbd">№ удостоверений</span>. Просроченные и истекающие в ближайшие 30 дней сроки выделяются цветом.</li>
+              <li><strong>Автодублирование «не годен» / «не требуется»</strong>: при вводе этих статусов во вкладке <strong>№ удостоверений</strong> они автоматически копируются во вкладки <strong>Даты</strong> и <strong>Протоколы</strong> и подсвечиваются спокойным серым цветом.</li>
+              <li><strong>Копипаст как в Excel</strong>: выделяйте прямоугольный диапазон ячеек мышкой (или через <span class="help-kbd">Shift</span>), используйте <span class="help-kbd">Ctrl+C</span> для копирования, <span class="help-kbd">Ctrl+V</span> для вставки (одно значение заполнит весь выделенный диапазон, таблица вставится по ячейкам) и <span class="help-kbd">Delete</span>/<span class="help-kbd">Backspace</span> для очистки.</li>
+              <li><strong>Изменение порядка</strong>: перетаскивайте строки сотрудников за значок <span class="help-kbd">☰</span>, а в окне <span class="help-kbd">Настройка колонок</span> меняйте порядок столбцов кнопками <span class="help-kbd">▲</span> / <span class="help-kbd">▼</span> или перетаскиванием.</li>
+              <li>После всех изменений нажмите <span class="help-kbd">Сохранить</span> (автосохранение отключено, при выходе с правками сработает запрос подтверждения).</li>
+            </ul>
+          </section>
+
+          <section class="help-section" data-help-sec="alsn" style="display:none;">
+            <h3>8. Модуль «АЛСН»</h3>
+            <p>Контроль приборов безопасности на локомотивах и учёт складского резерва ПБ.</p>
+            <ul>
+              <li><strong>Локомотивы</strong>: привязка типов и номеров приборов к локомотивам (автоматически обновляет место нахождения прибора в общем списке).</li>
+              <li><strong>Список ПБ</strong>: таблица всех приборов с датой поверки, периодичностью, следующей датой поверки, местом нахождения и отметкой <strong>В ремонте</strong>.</li>
+              <li><strong>Фильтры</strong>: по номеру, типу прибора, <strong>периоду следующей проверки (с — по)</strong>, месту нахождения, статусу ремонта и кнопка <span class="help-kbd">Сбросить</span>.</li>
+              <li><strong>Сортировка</strong>: клик по заголовку любого столбца в таблице «Список ПБ» сортирует строки по возрастанию/убыванию.</li>
+              <li>Для Редакторов: <span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, <span class="help-kbd">↺</span>/<span class="help-kbd">↻</span>, <span class="help-kbd">Обновить</span> и <span class="help-kbd">Сохранить</span>.</li>
+            </ul>
+          </section>
+
+          <section class="help-section" data-help-sec="equipment" style="display:none;">
+            <h3>9. Модуль «Оборудование»</h3>
+            <p>Журналы учёта, осмотра и технического освидетельствования оборудования и инструмента.</p>
+            <ul>
+              <li><strong>Две вкладки</strong>: <span class="help-kbd">Домкраты (Журнал учета и осмотра)</span> и <span class="help-kbd">Электроинструмент и оснастка</span>.</li>
+              <li><strong>Фильтры</strong>: по категории, состоянию (<em>Только просроченные</em>, <em>Скоро срок (след. месяц)</em>, <em>В норме (действует)</em>, <em>В ремонте</em>) и месяцу проверки + кнопка <span class="help-kbd">Сбросить</span>.</li>
+              <li>Отметка <strong>«В ремонте»</strong> исключает позицию из списка просрочек на главной странице.</li>
+              <li>Добавление строк кнопкой <span class="help-kbd">+ Добавить</span>, ручное сохранение и защита от выхода с несохранёнными изменениями.</li>
+            </ul>
+          </section>
+
+          <section class="help-section" data-help-sec="spravochnik" style="display:none;">
+            <h3>10. Модуль «Справочник»</h3>
+            <p>Единая база норм времени, сотрудников и парка локомотивов, используемая во всех модулях комплекса.</p>
+            <ul>
+              <li><strong>Нормы времени</strong>: справочник трудоёмкости и продолжительности ремонтов (используется в Графике ППР).</li>
+              <li><strong>Сотрудники</strong>: ведение общего списка персонала (<span class="help-kbd">+ строку</span>, <span class="help-kbd">- строку</span>, кнопка <span class="help-kbd">Копировать</span> / <span class="help-kbd">Ctrl+C</span>).</li>
+              <li><strong>Локомотивы</strong>: реестр локомотивов парка (<span class="help-kbd">Добавить локомотив</span>, пометка на удаление <span class="help-kbd">Удалить</span>, <span class="help-kbd">Восстановить</span>, <span class="help-kbd">Окончательно удалить</span>).</li>
+              <li>Все правки фиксируются по кнопке <span class="help-kbd">Сохранить</span>.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div style="font-size:12px; color:var(--muted);">
+          Совет: используйте поиск вверху окна, чтобы быстро найти нужное действие.
+        </div>
+        <button class="btn-primary" type="button" onclick="closeHelpModal()">Закрыть</button>
       </div>
     </div>
   </div>
@@ -988,10 +1313,95 @@
       }
     }
 
+    // ─── Модальное окно «Помощь» (руководство пользователя) ──────────────────
+    let activeHelpSection = 'access';
+
+    // Открывает руководство и сбрасывает предыдущий поиск
+    function openHelpModal(sectionId) {
+      const modal = document.getElementById('helpModal');
+      if (!modal) return;
+      const searchInp = document.getElementById('helpSearchInput');
+      if (searchInp) searchInp.value = '';
+      modal.style.display = 'flex';
+      switchHelpSection(sectionId || activeHelpSection || 'access');
+    }
+
+    // Закрывает окно «Помощь»
+    function closeHelpModal() {
+      const modal = document.getElementById('helpModal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    // Закрытие при клике по затемнённому фону
+    function handleHelpBackdropClick(event) {
+      if (event.target && event.target.id === 'helpModal') {
+        closeHelpModal();
+      }
+    }
+
+    // Переключает выбранный подраздел инструкции
+    function switchHelpSection(secId) {
+      activeHelpSection = secId;
+      const searchInp = document.getElementById('helpSearchInput');
+      if (searchInp && searchInp.value.trim()) {
+        searchInp.value = '';
+      }
+      const emptyNote = document.getElementById('helpSearchEmpty');
+      if (emptyNote) emptyNote.remove();
+      document.querySelectorAll('#helpSidebar .help-nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.helpSec === secId);
+        btn.style.display = '';
+      });
+      document.querySelectorAll('#helpContent .help-section').forEach(sec => {
+        sec.style.display = (sec.dataset.helpSec === secId) ? 'block' : 'none';
+      });
+      const contentEl = document.getElementById('helpContent');
+      if (contentEl) contentEl.scrollTop = 0;
+    }
+
+    // Поиск по тексту всех подразделов руководства
+    function filterHelpSections(query) {
+      const q = String(query || '').trim().toLowerCase();
+      const navBtns = document.querySelectorAll('#helpSidebar .help-nav-btn');
+      const sections = document.querySelectorAll('#helpContent .help-section');
+      if (!q) {
+        switchHelpSection(activeHelpSection || 'access');
+        return;
+      }
+      let firstMatched = null;
+      sections.forEach(sec => {
+        const text = (sec.textContent || '').toLowerCase();
+        const match = text.includes(q);
+        sec.style.display = match ? 'block' : 'none';
+        if (match && !firstMatched) firstMatched = sec.dataset.helpSec;
+      });
+      navBtns.forEach(btn => {
+        const sec = document.querySelector(`#helpContent .help-section[data-help-sec="${btn.dataset.helpSec}"]`);
+        const match = sec && sec.style.display !== 'none';
+        btn.style.display = match ? '' : 'none';
+        btn.classList.remove('active');
+      });
+      const emptyNote = document.getElementById('helpSearchEmpty');
+      if (!firstMatched) {
+        if (!emptyNote) {
+          const div = document.createElement('div');
+          div.id = 'helpSearchEmpty';
+          div.style.cssText = 'padding:24px; text-align:center; color:var(--muted);';
+          div.textContent = 'По вашему запросу разделов не найдено.';
+          document.getElementById('helpContent').appendChild(div);
+        }
+      } else if (emptyNote) {
+        emptyNote.remove();
+      }
+      const contentEl = document.getElementById('helpContent');
+      if (contentEl) contentEl.scrollTop = 0;
+    }
+
     // Закрытие окна по нажатию клавиши Escape
     document.addEventListener('keydown', function(event) {
       if (event.key === 'Escape') {
         closeOverdueModal();
+        closeHelpModal();
       }
     });
   </script>
