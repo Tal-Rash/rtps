@@ -45,7 +45,7 @@ function checkUnsavedBeforeLeave(action, message) {
 
 function handleHomeClick(event) {
   if (event) event.preventDefault();
-  const targetUrl = event && event.currentTarget ? event.currentTarget.getAttribute('href') : 'http://yrtps.ru/';
+  const targetUrl = event && event.currentTarget ? event.currentTarget.getAttribute('href') : '/';
   checkUnsavedBeforeLeave(() => {
     isDirty = false;
     location.href = targetUrl;

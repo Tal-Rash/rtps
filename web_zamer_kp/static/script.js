@@ -2832,7 +2832,7 @@ function checkUnsavedBeforeLeave(action, message, cancelCallback) {
 
 function handleHomeClick(event) {
   if (event) event.preventDefault();
-  const targetUrl = event && event.currentTarget ? event.currentTarget.getAttribute('href') : 'http://yrtps.ru/';
+  const targetUrl = event && event.currentTarget ? event.currentTarget.getAttribute('href') : '/';
   checkUnsavedBeforeLeave(() => {
     setDirty(false);
     location.href = targetUrl;

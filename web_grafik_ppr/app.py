@@ -552,7 +552,7 @@ def main() -> None:
     port = int(os.environ.get("WEB_PORT", "8000"))
     url = f"http://{host}:{port}/grafik-ppr"
     print(f"График ППР web ready (FastAPI): {url} | started at {SERVER_STARTED_AT:%H:%M:%S %d.%m.%Y}")
-    if host in {"127.0.0.1", "localhost", "0.0.0.0"}:
+    if host in {"127.0.0.1", "localhost", "0.0.0.0"} and not os.environ.get("RTPS_NO_BROWSER"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     uvicorn.run("app:app", host=host, port=port, reload=False)
 
