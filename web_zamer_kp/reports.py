@@ -91,7 +91,10 @@ def build_schedule_eml_bytes(filter_choice: str = "all") -> bytes:
         month_num_map = {m: i + 1 for i, m in enumerate(MONTHS_RU)}
 
         units = {}
-        excluded_units = set()
+        unit_month_status = {}
+        now_date = dt.date.today()
+        target_month_num = now_date.month if year == now_date.year else (1 if year > now_date.year else 12)
+
         for m_name, rows_dict in month_rows.items():
             m_num = month_num_map.get(m_name, 1)
             for r_idx, row_info in rows_dict.items():
@@ -101,11 +104,16 @@ def build_schedule_eml_bytes(filter_choice: str = "all") -> bytes:
                 unit_key = unit_key_from_cells(s_val, n_val)
                 if not unit_key:
                     continue
+                if unit_key not in unit_month_status:
+                    unit_month_status[unit_key] = {"active": set(), "excluded": set()}
                 if row_info["excluded"]:
-                    excluded_units.add(unit_key)
+                    unit_month_status[unit_key]["excluded"].add(m_num)
+                    # Ремонты исключённого в этом месяце локомотива пропускаем
+                    continue
+                unit_month_status[unit_key]["active"].add(m_num)
                 if unit_key not in units:
                     units[unit_key] = {"series": s_val or "ТЭМ-2УМ", "number": n_val, "repairs": []}
-                
+
                 for col in range(4, 35):
                     cell_val = cells[col]
                     if cell_val:
@@ -121,9 +129,12 @@ def build_schedule_eml_bytes(filter_choice: str = "all") -> bytes:
                             except ValueError:
                                 pass
 
-        for ex in excluded_units:
-            if ex in units:
-                del units[ex]
+        # Исключаем локомотив только если он исключён в текущем месяце или во всём году
+        for u_key, st in unit_month_status.items():
+            excluded_now = (target_month_num in st["excluded"]) and (target_month_num not in st["active"])
+            excluded_all_year = (len(st["active"]) == 0) and (len(st["excluded"]) > 0)
+            if (excluded_now or excluded_all_year) and u_key in units:
+                del units[u_key]
 
         # Последние замеры КП
         latest_by_unit = {}

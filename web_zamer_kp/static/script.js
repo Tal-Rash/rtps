@@ -3175,16 +3175,29 @@ function renderSchedule(grafikState, archiveRows) {
 
   const latestByUnit = latestKpMeasurementByUnit(archiveRows);
   const units = new Map();
-  const excludedUnits = new Set();
+  const unitMonthStatus = new Map();
+  const nowDate = new Date();
+  const grafikYear = Number(grafikState.year) || nowDate.getFullYear();
+  const targetMonthNum = (grafikYear === nowDate.getFullYear())
+    ? (nowDate.getMonth() + 1)
+    : (grafikYear > nowDate.getFullYear() ? 1 : 12);
+
   (grafikState.months || []).forEach((month) => {
-    const monthNumber = month.month;
+    const monthNumber = Number(month.month);
     (month.plan || []).forEach((row) => {
       if (!row || !row.cells) return;
       const unitKey = unitKeyFromCells(row.cells[1], row.cells[2]);
       if (!unitKey) return;
-      if (row.excluded) {
-        excludedUnits.add(unitKey);
+      if (!unitMonthStatus.has(unitKey)) {
+        unitMonthStatus.set(unitKey, { activeMonths: new Set(), excludedMonths: new Set() });
       }
+      const st = unitMonthStatus.get(unitKey);
+      if (row.excluded) {
+        st.excludedMonths.add(monthNumber);
+        // Ремонты из месяца, где локомотив исключён в ППР, не учитываем
+        return;
+      }
+      st.activeMonths.add(monthNumber);
       if (!units.has(unitKey)) {
         units.set(unitKey, { series: row.cells[1] || 'ТЭМ-2УМ', number: row.cells[2], repairs: [] });
       }
@@ -3203,8 +3216,13 @@ function renderSchedule(grafikState, archiveRows) {
     });
   });
 
-  excludedUnits.forEach(unitKey => {
-    units.delete(unitKey);
+  // Скрываем локомотив только если он исключён именно в текущем месяце или во всём году (а не в прошлых месяцах)
+  unitMonthStatus.forEach((st, unitKey) => {
+    const excludedNow = st.excludedMonths.has(targetMonthNum) && !st.activeMonths.has(targetMonthNum);
+    const excludedAllYear = st.activeMonths.size === 0 && st.excludedMonths.size > 0;
+    if (excludedNow || excludedAllYear) {
+      units.delete(unitKey);
+    }
   });
 
   const todayTime = new Date().setHours(0,0,0,0);
