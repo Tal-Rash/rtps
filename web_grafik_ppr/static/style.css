@@ -570,9 +570,16 @@
     .month-table th:nth-child(3),
     .month-table th:nth-child(4) { white-space:normal; line-height:1.05; }
     .col-day { width:30px; }
-    .month-table td.kp-recheck-cell,
-    .month-table .kp-recheck-input { background:#eadbff !important; }
-    .month-table .kp-recheck-input { box-shadow:inset 0 0 0 1px rgba(119,72,196,.42); }
+    /* Подсветка ячейки рекомендуемого замера КП в таблице План: чёрный фон и инвертированный белый текст */
+    .month-table td.kp-recheck-cell:not(.active-td) { background:#000000 !important; }
+    .month-table td.col-day .cell.kp-recheck-input:not(:focus):not(.selected-cell) {
+      background:#000000 !important;
+      color:#ffffff !important;
+      box-shadow:inset 0 0 0 1px rgba(255,255,255,.35);
+    }
+    .month-table tr.excluded-row td.col-day .cell.kp-recheck-input:not(:focus):not(.selected-cell) {
+      color:#9aa5b1 !important;
+    }
     .col-note { width:120px; }
     .grid2 { display:grid; gap:14px; grid-template-columns:1fr; }
     .month-table.compact th,
