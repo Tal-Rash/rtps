@@ -41,23 +41,24 @@ def ensure_db() -> None:
         with conn:
             cur = conn.cursor()
 
-            # Таблица сотрудников
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS employees (
-                    y INT, pos TEXT, name TEXT, tab_num TEXT,
-                    milk INT DEFAULT 0, milk_issue INT DEFAULT 0,
-                    exclude_date TEXT DEFAULT '',
-                    full_name TEXT DEFAULT '', milk_note TEXT DEFAULT '',
-                    PRIMARY KEY(y,pos,name)
-                )
-            """)
-            emp_cols = {row[1] for row in cur.execute("PRAGMA table_info(employees)").fetchall()}
-            if "exclude_date" not in emp_cols:
-                cur.execute("ALTER TABLE employees ADD COLUMN exclude_date TEXT DEFAULT ''")
-            if "hire_date" not in emp_cols:
-                cur.execute("ALTER TABLE employees ADD COLUMN hire_date TEXT DEFAULT ''")
-            if "vacation_days" not in emp_cols:
-                cur.execute("ALTER TABLE employees ADD COLUMN vacation_days INT DEFAULT 28")
+            # Таблицы сотрудников (основная и Сотрудники РиТО)
+            for emp_table in ("employees", "employees_rito"):
+                cur.execute(f"""
+                    CREATE TABLE IF NOT EXISTS {emp_table} (
+                        y INT, pos TEXT, name TEXT, tab_num TEXT,
+                        milk INT DEFAULT 0, milk_issue INT DEFAULT 0,
+                        exclude_date TEXT DEFAULT '',
+                        full_name TEXT DEFAULT '', milk_note TEXT DEFAULT '',
+                        PRIMARY KEY(y,pos,name)
+                    )
+                """)
+                emp_cols = {row[1] for row in cur.execute(f"PRAGMA table_info({emp_table})").fetchall()}
+                if "exclude_date" not in emp_cols:
+                    cur.execute(f"ALTER TABLE {emp_table} ADD COLUMN exclude_date TEXT DEFAULT ''")
+                if "hire_date" not in emp_cols:
+                    cur.execute(f"ALTER TABLE {emp_table} ADD COLUMN hire_date TEXT DEFAULT ''")
+                if "vacation_days" not in emp_cols:
+                    cur.execute(f"ALTER TABLE {emp_table} ADD COLUMN vacation_days INT DEFAULT 28")
 
             # Таблица инвентаря (парк локомотивов)
             cur.execute("""
@@ -96,14 +97,62 @@ def ensure_db() -> None:
 
             # Индексы для быстрой фильтрации по годам
             cur.execute("CREATE INDEX IF NOT EXISTS idx_employees_y ON employees(y)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_employees_rito_y ON employees_rito(y)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_inventory_y ON inventory(y)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_ts_norms_y ON ts_norms_data(y)")
 
 
+def _load_employees_table(cur: sqlite3.Cursor, table_name: str, year: int) -> list:
+    """Общий загрузчик списка сотрудников из указанной таблицы за год."""
+    if table_name not in ("employees", "employees_rito"):
+        raise ValueError(f"Unsupported employees table: {table_name}")
+    rows = []
+    emp_idx = 0
+    for row in cur.execute(
+        f"""
+        SELECT pos, name, full_name, tab_num, milk, milk_issue,
+               hire_date, exclude_date, vacation_days, milk_note
+        FROM {table_name}
+        WHERE y=?
+        ORDER BY rowid
+        """,
+        (year,),
+    ):
+        emp_idx += 1
+        v_days = int(row["vacation_days"]) if row["vacation_days"] is not None else 28
+
+        raw_tab = text(row["tab_num"])
+        num_part = emp_idx
+        if raw_tab and raw_tab.startswith("ID_"):
+            digits = "".join(ch for ch in raw_tab if ch.isdigit())
+            if digits:
+                num_part = int(digits)
+
+        anon_id = f"ID_{num_part:03d}"
+        anon_short = f"Работник №{num_part}"
+        anon_full = f"СотрудникПолн №{num_part}"
+        anon_pos = f"Должность №{num_part}"
+
+        rows.append([
+            anon_pos,
+            anon_short,
+            anon_full,
+            anon_id,
+            int(row["milk"] or 0),
+            int(row["milk_issue"] or 0),
+            text(row["hire_date"]),
+            text(row["exclude_date"]),
+            v_days,
+            text(row["milk_note"]),
+        ])
+    return rows
+
+
 def load_state(year: int) -> dict:
-    """Загрузка полного состояния справочника (нормы, сотрудники, локомотивы) за выбранный год."""
+    """Загрузка полного состояния справочника (нормы, сотрудники, сотрудники РиТО, локомотивы) за выбранный год."""
     norms = [[MONTHS[r], "", "", "", "", "", "", ""] for r in range(12)]
     employees = []
+    employees_rito = []
     inventory = []
 
     with DB_LOCK, conn_ctx() as conn:
@@ -115,45 +164,9 @@ def load_state(year: int) -> dict:
             if 0 <= r < 12 and 0 <= c < 8:
                 norms[r][c] = text(row["v"])
 
-        # 2. Загрузка сотрудников
-        emp_idx = 0
-        for row in cur.execute(
-            """
-            SELECT pos, name, full_name, tab_num, milk, milk_issue,
-                   hire_date, exclude_date, vacation_days, milk_note
-            FROM employees
-            WHERE y=?
-            ORDER BY rowid
-            """,
-            (year,),
-        ):
-            emp_idx += 1
-            v_days = int(row["vacation_days"]) if row["vacation_days"] is not None else 28
-
-            raw_tab = text(row["tab_num"])
-            num_part = emp_idx
-            if raw_tab and raw_tab.startswith("ID_"):
-                digits = "".join(ch for ch in raw_tab if ch.isdigit())
-                if digits:
-                    num_part = int(digits)
-
-            anon_id = f"ID_{num_part:03d}"
-            anon_short = f"Работник №{num_part}"
-            anon_full = f"СотрудникПолн №{num_part}"
-            anon_pos = f"Должность №{num_part}"
-
-            employees.append([
-                anon_pos,
-                anon_short,
-                anon_full,
-                anon_id,
-                int(row["milk"] or 0),
-                int(row["milk_issue"] or 0),
-                text(row["hire_date"]),
-                text(row["exclude_date"]),
-                v_days,
-                text(row["milk_note"])
-            ])
+        # 2. Загрузка сотрудников и сотрудников РиТО
+        employees = _load_employees_table(cur, "employees", year)
+        employees_rito = _load_employees_table(cur, "employees_rito", year)
 
         # 3. Загрузка локомотивов инвентарного парка
         inventory_rows = cur.execute(
@@ -214,7 +227,7 @@ def load_state(year: int) -> dict:
                 int(row["deleted_at"] or 0),
             ])
 
-    return {"year": year, "norms": norms, "employees": employees, "inventory": inventory}
+    return {"year": year, "norms": norms, "employees": employees, "employees_rito": employees_rito, "inventory": inventory}
 
 
 def lookup_private_employee(id_input: str) -> dict:
@@ -293,11 +306,62 @@ def lookup_private_employee(id_input: str) -> dict:
     return {"tab_num": raw, "name": raw, "full_name": raw, "pos": "", "found": False}
 
 
+def _save_employees_table(cur: sqlite3.Cursor, table_name: str, year: int, employees: list) -> None:
+    """Общая функция сохранения списка сотрудников в указанную таблицу за год."""
+    if table_name not in ("employees", "employees_rito"):
+        raise ValueError(f"Unsupported employees table: {table_name}")
+    cur.execute(f"DELETE FROM {table_name} WHERE y=?", (year,))
+    emp_rows = []
+    for row in employees:
+        row = list(row or []) + [""] * 10
+        pos, name, full_name, tab_num = [text(v).strip() for v in row[:4]]
+
+        # Автоподтягивание данных сотрудника по табельному/ID при необходимости
+        search_key = tab_num or name or full_name
+        if search_key:
+            info = lookup_private_employee(search_key)
+            if info:
+                if not pos or pos.startswith("Должность №"):
+                    pos = info.get("pos") or pos
+                if not name or name.startswith("Работник №"):
+                    name = info.get("name") or name
+                if not full_name or full_name.startswith("СотрудникПолн №"):
+                    full_name = info.get("full_name") or full_name
+                if not tab_num or tab_num.isdigit():
+                    tab_num = info.get("tab_num") or tab_num
+
+        milk = 1 if row[4] else 0
+        milk_issue = 1 if row[5] else 0
+        hire_date = text(row[6]).strip()
+        exclude_date = text(row[7]).strip()
+        try:
+            v_str = text(row[8]).strip()
+            vacation_days = int(v_str) if v_str != "" else 28
+        except Exception:
+            vacation_days = 28
+        milk_note = text(row[9]).strip()
+
+        if pos or name or tab_num:
+            emp_rows.append((
+                year, pos, name, full_name, tab_num, milk, milk_issue,
+                hire_date, exclude_date, vacation_days, milk_note
+            ))
+
+    cur.executemany(
+        f"""
+        INSERT INTO {table_name} (y, pos, name, full_name, tab_num, milk, milk_issue, hire_date, exclude_date, vacation_days, milk_note)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        """,
+        emp_rows,
+    )
+
+
 def save_state(payload: dict) -> None:
     """Атомарное сохранение изменений справочника за указанный год."""
     year = int(payload.get("year") or dt.date.today().year)
     norms = payload.get("norms") or []
     employees = payload.get("employees") or []
+    employees_rito = payload.get("employees_rito") or []
     inventory = payload.get("inventory") or []
 
     with DB_LOCK, conn_ctx() as conn:
@@ -314,51 +378,9 @@ def save_state(payload: dict) -> None:
                         norm_rows.append((year, r, c, value))
             cur.executemany("INSERT INTO ts_norms_data VALUES (?,?,?,?)", norm_rows)
 
-            # 2. Сохранение сотрудников
-            cur.execute("DELETE FROM employees WHERE y=?", (year,))
-            emp_rows = []
-            for row in employees:
-                row = list(row or []) + [""] * 10
-                pos, name, full_name, tab_num = [text(v).strip() for v in row[:4]]
-
-                # Автоподтягивание данных сотрудника по табельному/ID при необходимости
-                search_key = tab_num or name or full_name
-                if search_key:
-                    info = lookup_private_employee(search_key)
-                    if info:
-                        if not pos or pos.startswith("Должность №"):
-                            pos = info.get("pos") or pos
-                        if not name or name.startswith("Работник №"):
-                            name = info.get("name") or name
-                        if not full_name or full_name.startswith("СотрудникПолн №"):
-                            full_name = info.get("full_name") or full_name
-                        if not tab_num or tab_num.isdigit():
-                            tab_num = info.get("tab_num") or tab_num
-
-                milk = 1 if row[4] else 0
-                milk_issue = 1 if row[5] else 0
-                hire_date = text(row[6]).strip()
-                exclude_date = text(row[7]).strip()
-                try:
-                    v_str = text(row[8]).strip()
-                    vacation_days = int(v_str) if v_str != "" else 28
-                except Exception:
-                    vacation_days = 28
-                milk_note = text(row[9]).strip()
-
-                if pos or name or tab_num:
-                    emp_rows.append((
-                        year, pos, name, full_name, tab_num, milk, milk_issue,
-                        hire_date, exclude_date, vacation_days, milk_note
-                    ))
-
-            cur.executemany(
-                """
-                INSERT INTO employees (y, pos, name, full_name, tab_num, milk, milk_issue, hire_date, exclude_date, vacation_days, milk_note)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """,
-                emp_rows,
-            )
+            # 2. Сохранение сотрудников и сотрудников РиТО
+            _save_employees_table(cur, "employees", year, employees)
+            _save_employees_table(cur, "employees_rito", year, employees_rito)
 
             # 3. Обновление инвентарного парка локомотивов
             existing_rows = cur.execute(

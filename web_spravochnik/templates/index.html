@@ -301,14 +301,15 @@
       <div class="tabs" role="tablist" aria-label="Разделы">
         <button class="tab active" type="button" onclick="showTab('norms', this)">Нормы времени</button>
         <button class="tab" type="button" onclick="showTab('employees', this)">Сотрудники</button>
+        <button class="tab" type="button" onclick="showTab('employees_rito', this)">Сотрудники РиТО</button>
         <button class="tab" type="button" onclick="showTab('inventory', this)">Локомотивы</button>
       </div>
       <div class="tab-actions">
-        <!-- Кнопки действий для вкладки "Сотрудники" -->
+        <!-- Кнопки действий для вкладок "Сотрудники" и "Сотрудники РиТО" -->
         <div id="employeesTopActions" class="tab-action-group" style="display:none;">
           <button type="button" onclick="copyEmpSelection()" title="Копировать выделенное в буфер обмена (Ctrl+C)">Копировать</button>
-          <button id="empAddBtn" type="button" onclick="addRow('employees')">+ строку</button>
-          <button id="empDeleteBtn" type="button" onclick="deleteRow('employees')">- строку</button>
+          <button id="empAddBtn" type="button" onclick="addRow(getActiveEmpTab())">+ строку</button>
+          <button id="empDeleteBtn" type="button" onclick="deleteRow(getActiveEmpTab())">- строку</button>
         </div>
         <!-- Кнопки действий для вкладки "Локомотивы" -->
         <div id="inventoryTopActions" class="tab-action-group" style="display:none;">
@@ -322,6 +323,7 @@
   </div>
   <div id="norms" class="panel active"></div>
   <div id="employees" class="panel"></div>
+  <div id="employees_rito" class="panel"></div>
   <div id="inventory" class="panel"></div>
 </div>
 <div id="addLocoModal" class="modal-backdrop" onclick="closeAddLocomotiveModal(event)">
@@ -380,11 +382,21 @@ const CAN_EDIT = {{CAN_EDIT}};
 let state = null;
 let savedState = null;
 let canceledState = null;
+  const EMP_HEADERS = ['Должность','ФИО','ФИО полное','Таб. №','Молоко комп','Молоко выдача','Дата приема','Дата искл.','Отпуск (дней)','Молоко прим.'];
   const headers = {
     norms: ['Месяц','Кал. дни','Раб. дни','Вых и празд.','40-ч','36-ч','Переносы дней','Праздники'],
-    employees: ['Должность','ФИО','ФИО полное','Таб. №','Молоко комп','Молоко выдача','Дата приема','Дата искл.','Отпуск (дней)','Молоко прим.'],
+    employees: EMP_HEADERS,
+    employees_rito: EMP_HEADERS,
     inventory: ['Серия','Номер','Инвентарный №','Кол-во КП','Ко-во секций','8-значный номер','Год выпуска','Срок службы']
   };
+  function isEmpTab(name){ return name === 'employees' || name === 'employees_rito'; }
+  function getActiveEmpTab(){
+    const activePanel = document.querySelector('#employees.active, #employees_rito.active');
+    return activePanel ? activePanel.id : 'employees';
+  }
+  function getActiveEmpPanel(){
+    return document.querySelector('#employees.active, #employees_rito.active');
+  }
 
 function fillYears(){
   const select = document.getElementById('year');
@@ -410,8 +422,10 @@ async function loadState(){
 }
 
 function renderAll(){
+  if (!Array.isArray(state.employees_rito)) state.employees_rito = [];
   renderTable('norms', state.norms, false);
   renderTable('employees', state.employees, true);
+  renderTable('employees_rito', state.employees_rito, true);
   renderTable('inventory', state.inventory, true);
   const saveBtn = document.getElementById('saveBtn');
   if (saveBtn) {
@@ -427,7 +441,7 @@ function renderAll(){
 function renderTable(name, rows, editableRows){
   const panel = document.getElementById(name);
   const tableClass = name === 'norms' ? ' class="norms-table"' : '';
-  const employeesTableClass = name === 'employees' ? ' class="employees-table"' : '';
+  const employeesTableClass = isEmpTab(name) ? ' class="employees-table"' : '';
   const colGroup = name === 'norms'
     ? `<colgroup>
         <col style="width:42px">
@@ -440,7 +454,7 @@ function renderTable(name, rows, editableRows){
         <col style="width:200px">
         <col>
       </colgroup>`
-    : name === 'employees'
+    : isEmpTab(name)
       ? `<colgroup>
           <col style="width:42px">
           <col style="width:240px">
@@ -468,7 +482,7 @@ function renderTable(name, rows, editableRows){
         </colgroup>`
     : '';
 
-  const theadHtml = name === 'employees'
+  const theadHtml = isEmpTab(name)
     ? `<thead><tr><th class="emp-corner-th" style="width:42px" onclick="selectEmpAll()" title="Выделить всю таблицу (Ctrl+A)">№</th>` +
       headers[name].map((h, c) => `<th class="emp-col-th" data-col="${c}" title="Выделить столбец (клик или протягивание)">${h}</th>`).join('') +
       `</tr></thead>`
@@ -477,11 +491,11 @@ function renderTable(name, rows, editableRows){
   let html = '<div class="table-shell"><table' + (tableClass || employeesTableClass) + '>' + colGroup + theadHtml + '<tbody>';
   rows.forEach((row, r) => {
     const isDeleted = name === 'inventory' && Number(row[8] || 0) > 0;
-    const isDraggable = (name === 'inventory' || name === 'employees') && CAN_EDIT;
-    // Для таблицы сотрудников перетаскивание привязано к ячейке с номером строки (td.row-num)
+    const isDraggable = (name === 'inventory' || isEmpTab(name)) && CAN_EDIT;
+    // Для таблиц сотрудников перетаскивание привязано к ячейке с номером строки (td.row-num)
     const trDraggable = (name === 'inventory' && CAN_EDIT)
       ? ` draggable="true" ondragstart="dragStartRow(event, '${name}', ${r})" ondragover="dragOverRow(event, '${name}', ${r})" ondrop="dropRow(event, '${name}', ${r})" ondragend="dragEndRow(event)"`
-      : (name === 'employees' && CAN_EDIT)
+      : (isEmpTab(name) && CAN_EDIT)
         ? ` ondragover="dragOverRow(event, '${name}', ${r})" ondrop="dropRow(event, '${name}', ${r})"`
         : '';
     const isSelected = selected[name] === r;
@@ -490,20 +504,20 @@ function renderTable(name, rows, editableRows){
       isSelected ? 'selected-row' : '',
     ].filter(Boolean).join(' ');
 
-    const rowNumCell = name === 'employees'
-      ? `<td class="row-num" data-row="${r}" ${CAN_EDIT ? `draggable="true" ondragstart="dragStartRow(event, 'employees', ${r})" ondragend="dragEndRow(event)"` : ''} style="${isDraggable ? 'cursor:grab;' : 'cursor:pointer;'}" title="${isDraggable ? 'Клик — выделить строку, перетаскивание — изменить порядок' : 'Клик — выделить строку'}">${r + 1}</td>`
+    const rowNumCell = isEmpTab(name)
+      ? `<td class="row-num" data-row="${r}" ${CAN_EDIT ? `draggable="true" ondragstart="dragStartRow(event, '${name}', ${r})" ondragend="dragEndRow(event)"` : ''} style="${isDraggable ? 'cursor:grab;' : 'cursor:pointer;'}" title="${isDraggable ? 'Клик — выделить строку, перетаскивание — изменить порядок' : 'Клик — выделить строку'}">${r + 1}</td>`
       : `<td style="${isDraggable ? 'cursor:grab;' : ''}">${r + 1}</td>`;
 
     html += `<tr class="${rowClass}" onclick="selectRow('${name}', ${r})"${trDraggable}>${rowNumCell}`;
     headers[name].forEach((_, c) => {
       const val = row[c] ?? '';
-      if(name === 'employees' && (c === 4 || c === 5)){
+      if(isEmpTab(name) && (c === 4 || c === 5)){
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><input type="checkbox" ${val ? 'checked' : ''} ${CAN_EDIT ? `onclick="event.stopPropagation()" onchange="setCell('${name}',${r},${c},this.checked)"` : 'disabled'}></td>`;
-      } else if (name === 'employees' && (c === 6 || c === 7)) {
+      } else if (isEmpTab(name) && (c === 6 || c === 7)) {
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><input type="date" value="${escapeHtml(val)}" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r});" onchange="setCell('${name}',${r},${c},this.value)"` : 'disabled'}></td>`;
-      } else if (name === 'employees' && c === 8) {
+      } else if (isEmpTab(name) && c === 8) {
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><input class="num" type="number" min="0" max="100" value="${escapeHtml(val !== '' && val !== null && val !== undefined ? val : 28)}" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r});" oninput="setCell('${name}',${r},${c},this.value===''?28:(parseInt(this.value)||0))"` : 'readonly'}></td>`;
-      } else if (name === 'employees') {
+      } else if (isEmpTab(name)) {
         const cls = c < 3 ? 'left' : '';
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><textarea class="${cls}" rows="1" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r}); autoResizeTextarea(this);" oninput="setCell('${name}',${r},${c},this.value); autoResizeTextarea(this);"` : 'readonly'}>${escapeHtml(val)}</textarea></td>`;
       } else if (name === 'inventory' && c === 2) {
@@ -520,7 +534,7 @@ function renderTable(name, rows, editableRows){
       } else if (name === 'inventory' && c === 7) {
         html += `<td><input class="num" value="${escapeHtml(val)}" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectInventoryRow(${r});" onfocus="selectInventoryRow(${r});" onmousedown="event.stopPropagation()" oninput="setCell('${name}',${r},${c},this.value)"` : 'readonly'}></td>`;
       } else {
-        const cls = c === 0 || (name === 'employees' && c < 3) || (name === 'inventory' && c === 2) ? 'left' : '';
+        const cls = c === 0 || (isEmpTab(name) && c < 3) || (name === 'inventory' && c === 2) ? 'left' : '';
         html += `<td><input class="${cls}" value="${escapeHtml(val)}" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectInventoryRow(${r});" onfocus="selectInventoryRow(${r});" onmousedown="event.stopPropagation()" oninput="setCell('${name}',${r},${c},this.value)"` : 'readonly'}></td>`;
       }
     });
@@ -528,13 +542,13 @@ function renderTable(name, rows, editableRows){
   });
   html += '</tbody></table></div>';
   panel.innerHTML = html;
-  if (name === 'employees') {
+  if (isEmpTab(name)) {
     resizeEmployeeTable(panel);
     applyEmpSelectionClasses();
   }
 }
 
-let selected = {employees: -1, inventory: -1};
+let selected = {employees: -1, employees_rito: -1, inventory: -1};
 let draggedTable = '';
 let draggedRowIndex = -1;
 function selectRow(name, row){
@@ -572,7 +586,7 @@ function autoResizeTextarea(el){
   el.style.height = el.scrollHeight + 'px';
 }
 function resizeEmployeeTable(panel){
-  const target = panel || document.getElementById('employees');
+  const target = panel || getActiveEmpPanel();
   if (!target) return;
   const run = () => target.querySelectorAll('textarea').forEach(autoResizeTextarea);
   requestAnimationFrame(() => {
@@ -581,8 +595,8 @@ function resizeEmployeeTable(panel){
   });
 }
 window.addEventListener('resize', () => {
-  const panel = document.getElementById('employees');
-  if (!panel || !panel.classList.contains('active')) return;
+  const panel = getActiveEmpPanel();
+  if (!panel) return;
   resizeEmployeeTable(panel);
 });
 let lookupTimer = null;
@@ -592,7 +606,7 @@ function setCell(name, row, col, value){
   updateSaveButton();
 
   // Автоматическое подтягивание ФИО и Должности из CSV при вводе ID в столбце Таб. № (col 3)
-  if (name === 'employees' && col === 3 && value && String(value).trim()) {
+  if (isEmpTab(name) && col === 3 && value && String(value).trim()) {
     if (lookupTimer) clearTimeout(lookupTimer);
     lookupTimer = setTimeout(() => {
       const query = String(value).trim();
@@ -600,13 +614,13 @@ function setCell(name, row, col, value){
         .then(res => res.json())
         .then(info => {
           if (info && info.tab_num) {
-            state.employees[row][3] = info.tab_num;
+            state[name][row][3] = info.tab_num;
             if (info.found) {
-              if (info.pos) state.employees[row][0] = info.pos;
-              if (info.name) state.employees[row][1] = info.name;
-              if (info.full_name) state.employees[row][2] = info.full_name;
+              if (info.pos) state[name][row][0] = info.pos;
+              if (info.name) state[name][row][1] = info.name;
+              if (info.full_name) state[name][row][2] = info.full_name;
             }
-            renderTable('employees', state.employees, true);
+            renderTable(name, state[name], true);
             updateSaveButton();
           }
         })
@@ -622,7 +636,7 @@ function addRow(name){
   }
   const cols = headers[name].length;
   const newRow = Array(cols).fill('');
-  if (name === 'employees' && cols > 8) newRow[8] = 28;
+  if (isEmpTab(name) && cols > 8) newRow[8] = 28;
   state[name].push(newRow);
   renderTable(name, state[name], true);
   updateSaveButton();
@@ -636,7 +650,7 @@ function deleteRow(name){
   const row = selected[name] >= 0 ? selected[name] : state[name].length - 1;
   if(row >= 0) state[name].splice(row, 1);
   selected[name] = -1;
-  if (name === 'employees') {
+  if (isEmpTab(name)) {
     clearEmpSelection();
   }
   renderTable(name, state[name], true);
@@ -869,7 +883,7 @@ function cancelChanges(){
   if (!CAN_EDIT || !savedState) return;
   canceledState = cloneState(state);
   state = cloneState(savedState);
-  selected = {employees:-1, inventory:-1};
+  selected = {employees:-1, employees_rito:-1, inventory:-1};
   renderAll();
   alert('Отменено');
 }
@@ -877,7 +891,7 @@ function restoreChanges(){
   if (!CAN_EDIT || !canceledState) return;
   state = cloneState(canceledState);
   canceledState = null;
-  selected = {employees:-1, inventory:-1};
+  selected = {employees:-1, employees_rito:-1, inventory:-1};
   renderAll();
   alert('Восстановлено');
 }
@@ -939,7 +953,7 @@ function updateTopActions(activeTab){
   const empGroup = document.getElementById('employeesTopActions');
   const invGroup = document.getElementById('inventoryTopActions');
   if (empGroup) {
-    empGroup.style.display = (activeTab === 'employees') ? 'flex' : 'none';
+    empGroup.style.display = isEmpTab(activeTab) ? 'flex' : 'none';
     const empAddBtn = document.getElementById('empAddBtn');
     const empDeleteBtn = document.getElementById('empDeleteBtn');
     if (empAddBtn) empAddBtn.style.display = CAN_EDIT ? '' : 'none';
@@ -958,11 +972,10 @@ function showTab(id, btn){
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   btn.classList.add('active');
-  if (id === 'employees') {
-    resizeEmployeeTable(document.getElementById('employees'));
+  clearEmpSelection();
+  if (isEmpTab(id)) {
+    resizeEmployeeTable(document.getElementById(id));
     applyEmpSelectionClasses();
-  } else {
-    clearEmpSelection();
   }
   updateTopActions(id);
 }
@@ -1318,8 +1331,9 @@ let empColDragging = false;
 // Установка диапазона выделения ячеек
 function setEmpSelection(anchor, focus, type = 'cell') {
   if (!anchor || !focus) return;
-  const maxRow = (state?.employees?.length || 1) - 1;
-  const maxCol = (headers.employees ? headers.employees.length : 10) - 1;
+  const tabName = getActiveEmpTab();
+  const maxRow = (state?.[tabName]?.length || 1) - 1;
+  const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
 
   const startRow = Math.max(0, Math.min(anchor.row, focus.row));
   const endRow = Math.min(maxRow, Math.max(anchor.row, focus.row));
@@ -1347,20 +1361,24 @@ function getEmpSelection() {
 
 // Применение визуальной рамки в стиле Excel и фоновой подсветки к выделенным ячейкам
 function applyEmpSelectionClasses() {
-  const panel = document.getElementById('employees');
-  if (!panel) return;
+  ['employees', 'employees_rito'].forEach(tabId => {
+    const p = document.getElementById(tabId);
+    if (!p) return;
+    p.querySelectorAll('td.emp-cell.selected-cell').forEach(td => {
+      td.classList.remove('selected-cell');
+      td.style.boxShadow = '';
+    });
+    p.querySelectorAll('td.row-num.selected-row-num').forEach(td => {
+      td.classList.remove('selected-row-num');
+    });
+    p.querySelectorAll('th.emp-col-th.selected-col-th').forEach(th => {
+      th.classList.remove('selected-col-th');
+    });
+  });
 
-  // Очистка предыдущих классов и стилей
-  panel.querySelectorAll('td.emp-cell.selected-cell').forEach(td => {
-    td.classList.remove('selected-cell');
-    td.style.boxShadow = '';
-  });
-  panel.querySelectorAll('td.row-num.selected-row-num').forEach(td => {
-    td.classList.remove('selected-row-num');
-  });
-  panel.querySelectorAll('th.emp-col-th.selected-col-th').forEach(th => {
-    th.classList.remove('selected-col-th');
-  });
+  const panel = getActiveEmpPanel();
+  if (!panel) return;
+  const tabName = panel.id;
 
   const sel = getEmpSelection();
   if (!sel || !panel.classList.contains('active')) return;
@@ -1374,9 +1392,9 @@ function applyEmpSelectionClasses() {
     }
   }
 
-  const maxCol = (headers.employees ? headers.employees.length : 10) - 1;
+  const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
   const isFullRow = (sel.startCol === 0 && sel.endCol === maxCol);
-  const isFullCol = (sel.startRow === 0 && sel.endRow >= (state?.employees ? state.employees.length - 1 : 0));
+  const isFullCol = (sel.startRow === 0 && sel.endRow >= (state?.[tabName] ? state[tabName].length - 1 : 0));
 
   for (let i = 0; i < visibleIndices.length; i++) {
     const r = visibleIndices[i];
@@ -1424,7 +1442,8 @@ function applyEmpSelectionClasses() {
 
 // Получение текстового значения ячейки сотрудников (приоритет живому значению из DOM)
 function getEmpCellText(r, c) {
-  const panel = document.getElementById('employees');
+  const panel = getActiveEmpPanel();
+  const tabName = panel ? panel.id : 'employees';
   const td = panel ? panel.querySelector(`td.emp-cell[data-row="${r}"][data-col="${c}"]`) : null;
   if (td) {
     const cb = td.querySelector('input[type="checkbox"]');
@@ -1434,7 +1453,7 @@ function getEmpCellText(r, c) {
     const ta = td.querySelector('textarea');
     if (ta) return ta.value;
   }
-  const val = state?.employees?.[r]?.[c];
+  const val = state?.[tabName]?.[r]?.[c];
   if (c === 4 || c === 5) return val ? '1' : '0';
   return val !== undefined && val !== null ? String(val) : '';
 }
@@ -1479,10 +1498,11 @@ function showCopyToast(msg) {
 // Копирование выделенных ячеек таблицы сотрудников в буфер обмена в формате TSV
 function copyEmpSelection(event) {
   const sel = getEmpSelection();
-  const panel = document.getElementById('employees');
+  const panel = getActiveEmpPanel();
+  const tabName = panel ? panel.id : 'employees';
   if (!sel || !panel || !panel.classList.contains('active')) {
     // Если выделения нет, но активна вкладка сотрудников — выделяем всю таблицу и копируем
-    if (panel && panel.classList.contains('active') && state?.employees?.length) {
+    if (panel && panel.classList.contains('active') && state?.[tabName]?.length) {
       selectEmpAll();
       return copyEmpSelection(event);
     }
@@ -1542,8 +1562,9 @@ function copyViaTextarea(text) {
 
 // Выделение всех строк и столбцов таблицы сотрудников
 function selectEmpAll() {
-  const maxRow = (state?.employees?.length || 1) - 1;
-  const maxCol = (headers.employees ? headers.employees.length : 10) - 1;
+  const tabName = getActiveEmpTab();
+  const maxRow = (state?.[tabName]?.length || 1) - 1;
+  const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
   empSelectionAnchor = { row: 0, col: 0, type: 'all' };
   setEmpSelection({ row: 0, col: 0 }, { row: maxRow, col: maxCol }, 'all');
 }
@@ -1551,6 +1572,7 @@ function selectEmpAll() {
 // Обработка нажатия мыши в панели сотрудников (делегирование событий)
 function handleEmpMouseDown(e) {
   if (e.button !== 0) return;
+  const tabName = getActiveEmpTab();
 
   // 1. Клик по угловой ячейке "№" (выделение всей таблицы)
   const corner = e.target.closest('th.emp-corner-th');
@@ -1564,7 +1586,7 @@ function handleEmpMouseDown(e) {
   const colTh = e.target.closest('th.emp-col-th');
   if (colTh) {
     const c = Number(colTh.dataset.col);
-    const maxRow = (state?.employees?.length || 1) - 1;
+    const maxRow = (state?.[tabName]?.length || 1) - 1;
     if (e.shiftKey && empSelectionAnchor && empSelectionAnchor.type === 'col') {
       setEmpSelection({ row: 0, col: empSelectionAnchor.col }, { row: maxRow, col: c }, 'col');
     } else {
@@ -1581,7 +1603,7 @@ function handleEmpMouseDown(e) {
   const rowNum = e.target.closest('td.row-num');
   if (rowNum) {
     const r = Number(rowNum.dataset.row);
-    const maxCol = (headers.employees ? headers.employees.length : 10) - 1;
+    const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
     if (e.shiftKey && empSelectionAnchor && (empSelectionAnchor.type === 'row' || empSelectionAnchor.type === 'cell')) {
       e.preventDefault();
       setEmpSelection({ row: empSelectionAnchor.row, col: 0 }, { row: r, col: maxCol }, 'row');
@@ -1590,7 +1612,7 @@ function handleEmpMouseDown(e) {
       empIsMouseDown = true;
       empRowDragging = true;
       setEmpSelection({ row: r, col: 0 }, { row: r, col: maxCol }, 'row');
-      selected.employees = r;
+      selected[tabName] = r;
     }
     return;
   }
@@ -1609,7 +1631,7 @@ function handleEmpMouseDown(e) {
     empIsMouseDown = true;
     empDragging = false;
     setEmpSelection({ row: r, col: c }, { row: r, col: c }, 'cell');
-    selected.employees = r;
+    selected[tabName] = r;
     // preventDefault не вызывается, чтобы текстовое поле получало фокус и каретку для редактирования
   }
 }
@@ -1623,13 +1645,14 @@ function handleEmpMouseOver(e) {
     empColDragging = false;
     return;
   }
+  const tabName = getActiveEmpTab();
 
   // Протягивание по заголовкам столбцов
   if (empColDragging) {
     const colTh = e.target.closest('th.emp-col-th');
     if (colTh && empSelectionAnchor) {
       const c = Number(colTh.dataset.col);
-      const maxRow = (state?.employees?.length || 1) - 1;
+      const maxRow = (state?.[tabName]?.length || 1) - 1;
       setEmpSelection({ row: 0, col: empSelectionAnchor.col }, { row: maxRow, col: c }, 'col');
     }
     return;
@@ -1640,7 +1663,7 @@ function handleEmpMouseOver(e) {
     const rowNum = e.target.closest('td.row-num');
     if (rowNum && empSelectionAnchor) {
       const r = Number(rowNum.dataset.row);
-      const maxCol = (headers.employees ? headers.employees.length : 10) - 1;
+      const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
       setEmpSelection({ row: empSelectionAnchor.row, col: 0 }, { row: r, col: maxCol }, 'row');
     }
     return;
@@ -1663,13 +1686,15 @@ function handleEmpMouseOver(e) {
   }
 }
 
-// Инициализация обработчиков событий для таблицы сотрудников
+// Инициализация обработчиков событий для таблиц сотрудников (основной и РиТО)
 function initEmpTableSelection() {
-  const empPanel = document.getElementById('employees');
-  if (empPanel) {
-    empPanel.addEventListener('mousedown', handleEmpMouseDown);
-    empPanel.addEventListener('mouseover', handleEmpMouseOver);
-  }
+  ['employees', 'employees_rito'].forEach(panelId => {
+    const empPanel = document.getElementById(panelId);
+    if (empPanel) {
+      empPanel.addEventListener('mousedown', handleEmpMouseDown);
+      empPanel.addEventListener('mouseover', handleEmpMouseOver);
+    }
+  });
 
   // Сброс состояния перетаскивания при отпускании кнопки мыши
   window.addEventListener('mouseup', () => {
@@ -1679,17 +1704,18 @@ function initEmpTableSelection() {
     empColDragging = false;
   });
 
-  // Сброс выделения при клике вне панели сотрудников
+  // Сброс выделения при клике вне панелей сотрудников
   document.addEventListener('mousedown', (e) => {
-    if (!e.target.closest('#employees') && !e.target.closest('.copy-toast')) {
+    if (!e.target.closest('#employees') && !e.target.closest('#employees_rito') && !e.target.closest('.copy-toast')) {
       if (empSelection) clearEmpSelection();
     }
   });
 
   // Горячие клавиши Ctrl+C, Ctrl+A и стрелки навигации
   document.addEventListener('keydown', (e) => {
-    const panel = document.getElementById('employees');
+    const panel = getActiveEmpPanel();
     if (!panel || !panel.classList.contains('active')) return;
+    const tabName = panel.id;
 
     const isCtrlOrMeta = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
@@ -1727,8 +1753,8 @@ function initEmpTableSelection() {
       const isEditing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
       if (!isEditing && empSelection) {
         e.preventDefault();
-        const maxRow = (state?.employees?.length || 1) - 1;
-        const maxCol = (headers.employees ? headers.employees.length : 10) - 1;
+        const maxRow = (state?.[tabName]?.length || 1) - 1;
+        const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
         const focus = { row: empSelection.endRow, col: empSelection.endCol };
         if (key === 'arrowup') focus.row = Math.max(0, focus.row - 1);
         else if (key === 'arrowdown') focus.row = Math.min(maxRow, focus.row + 1);
@@ -1747,7 +1773,7 @@ function initEmpTableSelection() {
 
   // Обработка стандартного события копирования страницы
   document.addEventListener('copy', (e) => {
-    const panel = document.getElementById('employees');
+    const panel = getActiveEmpPanel();
     if (!panel || !panel.classList.contains('active')) return;
     if (empSelection) {
       copyEmpSelection(e);
