@@ -473,13 +473,60 @@ function renderTabelBody() {
   tbody.innerHTML = bHTML;
 }
 
+/**
+ * Заменяет десятичную точку на запятую в дробных числах (например, 7.2 -> 7,2, 7.2М -> 7,2М).
+ */
+function normalizeDecimalDots(val) {
+  return String(val || '').replace(/(\d)\.(\d)/g, '$1,$2');
+}
+
+/**
+ * Обновляет текст в contenteditable-ячейке с сохранением позиции курсора.
+ */
+function replaceCellDecimalDotInDom(el, normalized) {
+  if (!el || el.innerText === normalized) return;
+  let caretOffset = null;
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+    const range = sel.getRangeAt(0);
+    const preRange = range.cloneRange();
+    preRange.selectNodeContents(el);
+    preRange.setEnd(range.endContainer, range.endOffset);
+    caretOffset = preRange.toString().length;
+  }
+  el.innerText = normalized;
+  if (caretOffset !== null && sel && el.firstChild) {
+    try {
+      const pos = Math.min(caretOffset, el.firstChild.length);
+      const newRange = document.createRange();
+      newRange.setStart(el.firstChild, pos);
+      newRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(newRange);
+    } catch (_) {}
+  }
+}
+
 function cellEdited(tabNum, c, el) {
   if (!appState.timesheet[tabNum]) appState.timesheet[tabNum] = {};
-  appState.timesheet[tabNum][c] = el.innerText.trim();
+  const raw = el.innerText.trim();
+  const normalized = normalizeDecimalDots(raw);
+  if (normalized !== raw) {
+    replaceCellDecimalDotInDom(el, normalized);
+  }
+  appState.timesheet[tabNum][c] = normalized;
   markDirty(true);
 }
 
 function cellBlurred(tabNum, c, el) {
+  const raw = el.innerText.trim();
+  const normalized = normalizeDecimalDots(raw);
+  if (normalized !== raw) {
+    el.innerText = normalized;
+    if (!appState.timesheet[tabNum]) appState.timesheet[tabNum] = {};
+    appState.timesheet[tabNum][c] = normalized;
+    markDirty(true);
+  }
   // После завершения ввода в ячейку пересчитываем продление отпуска (на случай ввода или удаления 'Б'/'БН')
   applyVacations();
 }
@@ -1444,7 +1491,7 @@ document.addEventListener('paste', function(e) {
   if (rows.length === 0) return;
 
   if (rows.length === 1 && rows[0].split('\t').length === 1) {
-    const text = rows[0];
+    const text = normalizeDecimalDots(rows[0]);
     if (currentSelectedCells.size > 1) {
       currentSelectedCells.forEach(td => {
         const c = td.querySelector('.cell');
@@ -1483,7 +1530,7 @@ document.addEventListener('paste', function(e) {
       
       const targetCell = targetTd.querySelector('.cell[contenteditable="true"]');
       if (targetCell) {
-        targetCell.innerText = rowData[j].trim();
+        targetCell.innerText = normalizeDecimalDots(rowData[j].trim());
         targetCell.dispatchEvent(new Event('input', { bubbles: true }));
       }
     }
