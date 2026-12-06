@@ -308,7 +308,10 @@
         <!-- Кнопки действий для вкладок "Сотрудники" и "Сотрудники РиТО" -->
         <div id="employeesTopActions" class="tab-action-group" style="display:none;">
           <input id="pdnFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="handleLocalPdnFile(event)">
+          <input id="empImportFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="handleEmpImportFile(event)">
           <button type="button" onclick="document.getElementById('pdnFileInput').click()" title="Локально в браузере загрузить файл ПДн (.xlsx или .csv) без отправки на сервер">Загрузить ПДн</button>
+          <button id="empImportBtn" type="button" onclick="document.getElementById('empImportFileInput').click()" title="Импортировать список сотрудников из Excel или CSV">Импорт Excel</button>
+          <button id="empExportBtn" type="button" onclick="exportEmpExcel()" title="Выгрузить текущий список сотрудников в Excel">Экспорт Excel</button>
           <button type="button" onclick="copyEmpSelection()" title="Копировать выделенное в буфер обмена (Ctrl+C)">Копировать</button>
           <button id="empAddBtn" type="button" onclick="addRow(getActiveEmpTab())">+ строку</button>
           <button id="empDeleteBtn" type="button" onclick="deleteRow(getActiveEmpTab())">- строку</button>
@@ -360,6 +363,18 @@
     <div class="modal-actions">
       <button type="button" onclick="closeAddLocomotiveModal()">Отмена</button>
       <button type="button" class="primary" onclick="submitAddLocomotive()">Добавить</button>
+    </div>
+  </div>
+</div>
+<!-- Модальное окно выбора режима импорта сотрудников -->
+<div id="empImportModeModal" class="modal-backdrop" onclick="if (event.target === this) closeEmpImportModal()">
+  <div class="modal" onclick="event.stopPropagation()" style="width:min(460px, 100%);">
+    <h2>Импорт сотрудников</h2>
+    <p id="empImportModeText" style="margin:0 0 14px; font-size:14px; color:#475569; line-height:1.45;"></p>
+    <div class="modal-actions" style="flex-wrap:wrap;">
+      <button type="button" onclick="closeEmpImportModal()">Отмена</button>
+      <button type="button" onclick="applyEmpImportMode('append')">Добавить в конец</button>
+      <button type="button" class="primary" onclick="applyEmpImportMode('replace')">Заменить список</button>
     </div>
   </div>
 </div>
@@ -982,8 +997,10 @@ function updateTopActions(activeTab){
     empGroup.style.display = isEmpTab(activeTab) ? 'flex' : 'none';
     const empAddBtn = document.getElementById('empAddBtn');
     const empDeleteBtn = document.getElementById('empDeleteBtn');
+    const empImportBtn = document.getElementById('empImportBtn');
     if (empAddBtn) empAddBtn.style.display = CAN_EDIT ? '' : 'none';
     if (empDeleteBtn) empDeleteBtn.style.display = CAN_EDIT ? '' : 'none';
+    if (empImportBtn) empImportBtn.style.display = CAN_EDIT ? '' : 'none';
   }
   if (invGroup) {
     invGroup.style.display = (activeTab === 'inventory' && CAN_EDIT) ? 'flex' : 'none';
@@ -1121,6 +1138,240 @@ function _ensureXlsxLoaded(cb) {
   s.onload = cb;
   s.onerror = () => alert('Не удалось загрузить библиотеку чтения Excel (SheetJS).');
   document.head.appendChild(s);
+}
+
+/* Экспорт активной вкладки сотрудников ("Сотрудники" или "Сотрудники РиТО") в Excel */
+function exportEmpExcel() {
+  const tabName = getActiveEmpTab();
+  const cols = headers[tabName] || [];
+  const rows = Array.isArray(state[tabName]) ? state[tabName] : [];
+  _ensureXlsxLoaded(() => {
+    const aoa = [cols];
+    for (let r = 0; r < rows.length; r++) {
+      const outRow = [];
+      for (let c = 0; c < cols.length; c++) {
+        let val = getEmpCellText(r, c);
+        if (tabName === 'employees' && (c === 4 || c === 5)) {
+          val = (val === '1' || val === 'true') ? 'Да' : 'Нет';
+        }
+        outRow.push(val);
+      }
+      aoa.push(outRow);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = cols.map((_, idx) => {
+      if (tabName === 'employees_rito') {
+        return { wch: [22, 22, 18, 34, 24, 34, 16][idx] || 18 };
+      }
+      return { wch: [34, 24, 34, 16, 14, 14, 14, 14, 16, 26][idx] || 18 };
+    });
+    const wb = XLSX.utils.book_new();
+    const sheetTitle = tabName === 'employees_rito' ? 'Сотрудники РиТО' : 'Сотрудники';
+    XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
+    const yearVal = document.getElementById('year')?.value || state.year || '';
+    const fileName = `${sheetTitle.replace(/\s+/g, '_')}_${yearVal || 'export'}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+  });
+}
+
+let pendingEmpImport = null;
+
+function _parseImportBool(val) {
+  const s = String(val ?? '').trim().toLowerCase();
+  return s === '1' || s === 'да' || s === 'yes' || s === 'true' || s === '+' || s === 'x' || s === 'х';
+}
+
+function _normalizeImportDate(val) {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(val ?? '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const ru = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
+  if (ru) {
+    const d = ru[1].padStart(2, '0');
+    const m = ru[2].padStart(2, '0');
+    let y = ru[3];
+    if (y.length === 2) y = '20' + y;
+    return `${y}-${m}-${d}`;
+  }
+  return s;
+}
+
+function _normEmpHeader(val) {
+  return String(val ?? '').trim().toLowerCase().replace(/ё/g, 'е').replace(/[№.:()]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function _detectEmpColMap(tabName, headerRow) {
+  const norms = headerRow.map(_normEmpHeader);
+  const looksLikeHeader = norms.some(h =>
+    h.includes('должност') || h.includes('фио') || h.includes('таб') ||
+    h.includes('служба') || h.includes('участок') || h.includes('бригада') || h.includes('код системы')
+  );
+  if (!looksLikeHeader) return null;
+
+  const findIdx = (pred) => norms.findIndex(pred);
+  if (tabName === 'employees_rito') {
+    return {
+      0: findIdx(h => h.includes('служб')),
+      1: findIdx(h => h.includes('участ')),
+      2: findIdx(h => h.includes('бригад')),
+      3: findIdx(h => h.includes('должност')),
+      4: findIdx(h => (h === 'фио' || h.includes('сокращ'))),
+      5: findIdx(h => h.includes('фио полн') || h === 'полное фио'),
+      6: findIdx(h => h.includes('таб') || h.includes('код системы')),
+    };
+  }
+  return {
+    0: findIdx(h => h.includes('должност')),
+    1: findIdx(h => (h === 'фио' || h.includes('сокращ'))),
+    2: findIdx(h => h.includes('фио полн') || h === 'полное фио'),
+    3: findIdx(h => h.includes('таб') || h.includes('код системы')),
+    4: findIdx(h => h.includes('молоко комп')),
+    5: findIdx(h => h.includes('молоко выдач')),
+    6: findIdx(h => h.includes('дата прием') || h === 'прием'),
+    7: findIdx(h => h.includes('дата искл') || h.includes('увольн')),
+    8: findIdx(h => h.includes('отпуск')),
+    9: findIdx(h => h.includes('молоко прим') || h.includes('примеч')),
+  };
+}
+
+function _parseEmpImportRows(tabName, rawRows) {
+  const nonEmpty = (rawRows || []).filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+  if (!nonEmpty.length) return [];
+
+  const colMap = _detectEmpColMap(tabName, nonEmpty[0]);
+  const startIdx = colMap ? 1 : 0;
+  // Если в начале без заголовка стоит порядковый номер №, смещаем на 1 не будем — пользователь грузит либо с заголовком, либо без №
+  const expectedCols = tabName === 'employees_rito' ? 7 : 10;
+  const parsed = [];
+
+  for (let i = startIdx; i < nonEmpty.length; i++) {
+    const src = nonEmpty[i];
+    const row = new Array(expectedCols).fill('');
+    const getVal = (targetCol) => {
+      if (colMap) {
+        const srcIdx = colMap[targetCol];
+        return (srcIdx !== undefined && srcIdx >= 0) ? src[srcIdx] : '';
+      }
+      return src[targetCol];
+    };
+
+    if (tabName === 'employees_rito') {
+      for (let c = 0; c < 7; c++) {
+        row[c] = String(getVal(c) ?? '').trim();
+      }
+      if (row.some(v => v !== '')) parsed.push(row);
+    } else {
+      row[0] = String(getVal(0) ?? '').trim();
+      row[1] = String(getVal(1) ?? '').trim();
+      row[2] = String(getVal(2) ?? '').trim();
+      row[3] = String(getVal(3) ?? '').trim();
+      row[4] = _parseImportBool(getVal(4));
+      row[5] = _parseImportBool(getVal(5));
+      row[6] = _normalizeImportDate(getVal(6));
+      row[7] = _normalizeImportDate(getVal(7));
+      const vacRaw = String(getVal(8) ?? '').trim();
+      const vacNum = parseInt(vacRaw, 10);
+      row[8] = vacRaw === '' || isNaN(vacNum) ? 28 : vacNum;
+      row[9] = String(getVal(9) ?? '').trim();
+      if (row[0] || row[1] || row[2] || row[3] || row[6] || row[7] || row[9]) {
+        parsed.push(row);
+      }
+    }
+  }
+  return parsed;
+}
+
+function closeEmpImportModal() {
+  pendingEmpImport = null;
+  document.getElementById('empImportModeModal')?.classList.remove('show');
+}
+
+function applyEmpImportMode(mode) {
+  if (!pendingEmpImport) return;
+  const { tabName, rows } = pendingEmpImport;
+  closeEmpImportModal();
+  if (mode === 'replace') {
+    state[tabName] = rows;
+  } else {
+    state[tabName] = [...(state[tabName] || []), ...rows];
+  }
+  selected[tabName] = -1;
+  clearEmpCellSelection();
+  renderTable(tabName, state[tabName], true);
+  updateSaveButton();
+  if (typeof window.applyCustomLabels === 'function') {
+    window.applyCustomLabels();
+  }
+  alert(`Импортировано строк: ${rows.length}. Не забудьте нажать «Сохранить».`);
+}
+
+function handleEmpImportFile(event) {
+  if (!CAN_EDIT) return;
+  const input = event.target;
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const tabName = getActiveEmpTab();
+  const nameLower = (file.name || '').toLowerCase();
+  input.value = '';
+
+  const processParsedRows = (rawRows) => {
+    const rows = _parseEmpImportRows(tabName, rawRows);
+    if (!rows.length) {
+      alert('В файле не найдено строк для импорта.');
+      return;
+    }
+    const existingCount = (state[tabName] || []).length;
+    pendingEmpImport = { tabName, rows };
+    if (existingCount === 0) {
+      applyEmpImportMode('replace');
+      return;
+    }
+    const textEl = document.getElementById('empImportModeText');
+    if (textEl) {
+      textEl.textContent = `В файле найдено строк: ${rows.length}. В текущей таблице уже есть записей: ${existingCount}. Как выполнить импорт?`;
+    }
+    document.getElementById('empImportModeModal')?.classList.add('show');
+  };
+
+  if (nameLower.endsWith('.xlsx') || nameLower.endsWith('.xls')) {
+    _ensureXlsxLoaded(() => {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array', cellDates: true });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+          processParsedRows(rawRows);
+        } catch (err) {
+          alert('Ошибка чтения Excel файла: ' + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    });
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (evt) => {
+    const lines = String(evt.target.result || '').split(/\r?\n/);
+    const rawRows = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      let parts = line.split(';');
+      if (parts.length < 2) parts = line.split('\t');
+      if (parts.length < 2) parts = line.split(',');
+      rawRows.push(parts);
+    }
+    processParsedRows(rawRows);
+  };
+  reader.readAsText(file, 'UTF-8');
 }
 
 function _parsePdnRowsToMap(rows) {
