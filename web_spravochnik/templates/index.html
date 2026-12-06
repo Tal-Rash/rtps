@@ -1613,44 +1613,72 @@ function _parsePdnRowsToMap(rows) {
   const map = {};
   const records = [];
   let loaded = 0;
-  for (let i = 0; i < rows.length; i++) {
-    const parts = rows[i];
-    if (!parts || parts.length < 2) continue;
-    const id = parts[0] != null ? String(parts[0]).trim() : '';
-    const pos = parts[1] != null ? String(parts[1]).trim() : '';
-    if (!id || id.indexOf('Код') !== -1 || id.indexOf('Табельный') !== -1) continue;
+  const nonEmpty = (rows || []).filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
+  if (!nonEmpty.length) return { map, records, loaded };
 
+  // Определяем столбцы по заголовкам (поддерживает и employees_private.xlsx, и единый шаблон экспорта)
+  const colMap = _detectEmpColMap(nonEmpty[0]);
+  const startIdx = colMap ? 1 : 0;
+
+  for (let i = startIdx; i < nonEmpty.length; i++) {
+    const parts = nonEmpty[i];
+    if (!parts || parts.length < 2) continue;
+
+    let id = '';
+    let pos = '';
     let fullFio = '';
     let shortFio = '';
     let tab = '';
-    if (parts.length === 4) {
-      fullFio = parts[2] != null ? String(parts[2]).trim() : '';
-      shortFio = fullFio;
-      tab = parts[3] != null ? String(parts[3]).trim() : id;
-    } else if (parts.length >= 5) {
-      fullFio = parts[2] != null ? String(parts[2]).trim() : '';
-      const col3 = parts[3] != null ? String(parts[3]).trim() : '';
-      const col4 = parts[4] != null ? String(parts[4]).trim() : '';
-      if (col3 && /^\d+$/.test(col3) && !col4) {
-        shortFio = fullFio;
-        tab = col3;
-      } else {
-        shortFio = col3 || fullFio;
-        tab = col4 || col3 || id;
-      }
+    let service = '';
+    let section = '';
+    let brigade = '';
+
+    if (colMap) {
+      const readCol = (k) => (colMap[k] !== undefined && colMap[k] >= 0) ? String(parts[colMap[k]] ?? '').trim() : '';
+      id = readCol('sysId');
+      pos = readCol('pos');
+      fullFio = readCol('fullFio');
+      shortFio = readCol('shortFio');
+      tab = readCol('tabNum');
+      service = readCol('service');
+      section = readCol('section');
+      brigade = readCol('brigade');
+      if (!fullFio && shortFio) fullFio = shortFio;
+      if (!shortFio && fullFio) shortFio = fullFio;
+      if (!tab && id) tab = id;
     } else {
-      fullFio = parts[2] != null ? String(parts[2]).trim() : pos;
-      shortFio = fullFio;
-      tab = parts[3] != null ? String(parts[3]).trim() : id;
+      id = parts[0] != null ? String(parts[0]).trim() : '';
+      pos = parts[1] != null ? String(parts[1]).trim() : '';
+      if (!id || id.indexOf('Код') !== -1 || id.indexOf('Табельный') !== -1) continue;
+
+      if (parts.length === 4) {
+        fullFio = parts[2] != null ? String(parts[2]).trim() : '';
+        shortFio = fullFio;
+        tab = parts[3] != null ? String(parts[3]).trim() : id;
+      } else if (parts.length >= 5) {
+        fullFio = parts[2] != null ? String(parts[2]).trim() : '';
+        const col3 = parts[3] != null ? String(parts[3]).trim() : '';
+        const col4 = parts[4] != null ? String(parts[4]).trim() : '';
+        if (col3 && /^\d+$/.test(col3) && !col4) {
+          shortFio = fullFio;
+          tab = col3;
+        } else {
+          shortFio = col3 || fullFio;
+          tab = col4 || col3 || id;
+        }
+      } else {
+        fullFio = parts[2] != null ? String(parts[2]).trim() : pos;
+        shortFio = fullFio;
+        tab = parts[3] != null ? String(parts[3]).trim() : id;
+      }
+      service = parts[5] != null ? String(parts[5]).trim() : '';
+      section = parts[6] != null ? String(parts[6]).trim() : '';
+      brigade = parts[7] != null ? String(parts[7]).trim() : '';
     }
 
     if (shortFio && /^\d+$/.test(shortFio)) shortFio = (fullFio && !/^\d+$/.test(fullFio)) ? fullFio : '';
     if (fullFio && /^\d+$/.test(fullFio)) fullFio = (shortFio && !/^\d+$/.test(shortFio)) ? shortFio : '';
-    if (!fullFio) continue;
-
-    const service = parts[5] != null ? String(parts[5]).trim() : '';
-    const section = parts[6] != null ? String(parts[6]).trim() : '';
-    const brigade = parts[7] != null ? String(parts[7]).trim() : '';
+    if (!id || !fullFio) continue;
 
     const num = parseInt(id.replace('ID_', ''), 10);
     if (!isNaN(num)) {
