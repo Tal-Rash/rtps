@@ -1157,33 +1157,133 @@ function _ensureXlsxLoaded(cb) {
   document.head.appendChild(s);
 }
 
-/* Экспорт активной вкладки сотрудников ("Сотрудники" или "Сотрудники РиТО") в Excel */
+// Единый шаблон столбцов для экспорта и импорта сотрудников (ID и Таб. № раздельно)
+const UNIFIED_EMP_TEMPLATE_HEADERS = [
+  'Код системы (ID)',
+  'Служба',
+  'Участок',
+  'Бригада',
+  'Должность',
+  'ФИО',
+  'ФИО полное',
+  'Таб. №',
+  'Молоко комп',
+  'Молоко выдача',
+  'Дата приема',
+  'Дата искл.',
+  'Отпуск (дней)',
+  'Молоко прим.',
+];
+
+/* Находит запись сотрудника в локальном словаре rtps_employees_full_dict по ID, табельному или ФИО */
+function _findLocalFullRecord(query) {
+  const q = String(query || '').trim();
+  if (!q) return null;
+  let records = null;
+  try {
+    const raw = localStorage.getItem('rtps_employees_full_dict');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length) records = parsed;
+    }
+  } catch (e) {}
+  if (!records) return null;
+  const qUpper = q.toUpperCase();
+  const qDigits = q.replace(/\D/g, '');
+  const qInt = qDigits ? parseInt(qDigits, 10) : null;
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i];
+    if (!rec) continue;
+    const rId = String(rec.id || '').trim();
+    const rTab = String(rec.tab || rec.tab_num || '').trim();
+    const rIdInt = rId ? parseInt(rId.replace(/\D/g, ''), 10) : NaN;
+    if (
+      (rId && qUpper === rId.toUpperCase()) ||
+      (rTab && q === rTab) ||
+      (qInt !== null && !isNaN(rIdInt) && qInt === rIdInt)
+    ) {
+      return rec;
+    }
+  }
+  return null;
+}
+
+/* Экспорт активной вкладки сотрудников ("Сотрудники" или "Сотрудники РиТО") по единому шаблону в Excel */
 function exportEmpExcel() {
   const tabName = getActiveEmpTab();
-  const cols = headers[tabName] || [];
   const rows = Array.isArray(state[tabName]) ? state[tabName] : [];
+  const isRito = (tabName === 'employees_rito');
   _ensureXlsxLoaded(() => {
-    const aoa = [cols];
+    const aoa = [UNIFIED_EMP_TEMPLATE_HEADERS];
     for (let r = 0; r < rows.length; r++) {
-      const outRow = [];
-      for (let c = 0; c < cols.length; c++) {
-        let val = getEmpCellText(r, c);
-        if (tabName === 'employees' && (c === 4 || c === 5)) {
-          val = (val === '1' || val === 'true') ? 'Да' : 'Нет';
-        }
-        outRow.push(val);
-      }
-      aoa.push(outRow);
+      const rawRow = rows[r] || [];
+      const tabCol = isRito ? 6 : 3;
+      const posCol = isRito ? 3 : 0;
+      const nameCol = isRito ? 4 : 1;
+      const fullCol = isRito ? 5 : 2;
+
+      const rawIdOrTab = String(rawRow[tabCol] ?? '').trim();
+      const domTab = String(getEmpCellText(r, tabCol) ?? '').trim();
+      const rec = _findLocalFullRecord(rawIdOrTab || domTab);
+
+      // Разделяем Код системы (ID) и реальный Таб. №
+      const sysId = /^ID_/i.test(rawIdOrTab)
+        ? rawIdOrTab
+        : (rec && rec.id ? String(rec.id).trim() : '');
+      const realTab = !/^ID_/i.test(domTab)
+        ? domTab
+        : (rec && rec.tab && !/^ID_/i.test(String(rec.tab)) ? String(rec.tab).trim() : '');
+
+      const service = isRito ? getEmpCellText(r, 0) : (rec?.service || '');
+      const section = isRito ? getEmpCellText(r, 1) : (rec?.section || '');
+      const brigade = isRito ? getEmpCellText(r, 2) : (rec?.brigade || '');
+      const pos = getEmpCellText(r, posCol);
+      const shortFio = getEmpCellText(r, nameCol);
+      const fullFio = getEmpCellText(r, fullCol);
+
+      const milkComp = !isRito ? ((getEmpCellText(r, 4) === '1' || rawRow[4] === true) ? 'Да' : 'Нет') : 'Нет';
+      const milkIssue = !isRito ? ((getEmpCellText(r, 5) === '1' || rawRow[5] === true) ? 'Да' : 'Нет') : 'Нет';
+      const hireDate = !isRito ? getEmpCellText(r, 6) : '';
+      const exclDate = !isRito ? getEmpCellText(r, 7) : '';
+      const vacDays = !isRito ? (getEmpCellText(r, 8) || '28') : '28';
+      const milkNote = !isRito ? getEmpCellText(r, 9) : '';
+
+      aoa.push([
+        sysId,
+        service,
+        section,
+        brigade,
+        pos,
+        shortFio,
+        fullFio,
+        realTab,
+        milkComp,
+        milkIssue,
+        hireDate,
+        exclDate,
+        vacDays,
+        milkNote,
+      ]);
     }
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = cols.map((_, idx) => {
-      if (tabName === 'employees_rito') {
-        return { wch: [22, 22, 18, 34, 24, 34, 16][idx] || 18 };
-      }
-      return { wch: [34, 24, 34, 16, 14, 14, 14, 14, 16, 26][idx] || 18 };
-    });
+    ws['!cols'] = [
+      { wch: 16 }, // Код системы (ID)
+      { wch: 20 }, // Служба
+      { wch: 20 }, // Участок
+      { wch: 16 }, // Бригада
+      { wch: 34 }, // Должность
+      { wch: 22 }, // ФИО
+      { wch: 34 }, // ФИО полное
+      { wch: 16 }, // Таб. №
+      { wch: 13 }, // Молоко комп
+      { wch: 14 }, // Молоко выдача
+      { wch: 14 }, // Дата приема
+      { wch: 14 }, // Дата искл.
+      { wch: 15 }, // Отпуск (дней)
+      { wch: 24 }, // Молоко прим.
+    ];
     const wb = XLSX.utils.book_new();
-    const sheetTitle = tabName === 'employees_rito' ? 'Сотрудники РиТО' : 'Сотрудники';
+    const sheetTitle = isRito ? 'Сотрудники РиТО' : 'Сотрудники';
     XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
     const yearVal = document.getElementById('year')?.value || state.year || '';
     const fileName = `${sheetTitle.replace(/\s+/g, '_')}_${yearVal || 'export'}.xlsx`;
@@ -1223,7 +1323,7 @@ function _normEmpHeader(val) {
   return String(val ?? '').trim().toLowerCase().replace(/ё/g, 'е').replace(/[№.:()]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function _detectEmpColMap(tabName, headerRow) {
+function _detectEmpColMap(headerRow) {
   const norms = headerRow.map(_normEmpHeader);
   const looksLikeHeader = norms.some(h =>
     h.includes('должност') || h.includes('фио') || h.includes('таб') ||
@@ -1232,28 +1332,21 @@ function _detectEmpColMap(tabName, headerRow) {
   if (!looksLikeHeader) return null;
 
   const findIdx = (pred) => norms.findIndex(pred);
-  if (tabName === 'employees_rito') {
-    return {
-      0: findIdx(h => h.includes('служб')),
-      1: findIdx(h => h.includes('участ')),
-      2: findIdx(h => h.includes('бригад')),
-      3: findIdx(h => h.includes('должност')),
-      4: findIdx(h => (h === 'фио' || h.includes('сокращ'))),
-      5: findIdx(h => h.includes('фио полн') || h === 'полное фио'),
-      6: findIdx(h => h.includes('таб') || h.includes('код системы')),
-    };
-  }
   return {
-    0: findIdx(h => h.includes('должност')),
-    1: findIdx(h => (h === 'фио' || h.includes('сокращ'))),
-    2: findIdx(h => h.includes('фио полн') || h === 'полное фио'),
-    3: findIdx(h => h.includes('таб') || h.includes('код системы')),
-    4: findIdx(h => h.includes('молоко комп')),
-    5: findIdx(h => h.includes('молоко выдач')),
-    6: findIdx(h => h.includes('дата прием') || h === 'прием'),
-    7: findIdx(h => h.includes('дата искл') || h.includes('увольн')),
-    8: findIdx(h => h.includes('отпуск')),
-    9: findIdx(h => h.includes('молоко прим') || h.includes('примеч')),
+    sysId: findIdx(h => h.includes('код системы') || h === 'id'),
+    service: findIdx(h => h.includes('служб')),
+    section: findIdx(h => h.includes('участ')),
+    brigade: findIdx(h => h.includes('бригад')),
+    pos: findIdx(h => h.includes('должност')),
+    shortFio: findIdx(h => (h === 'фио' || h.includes('сокращ'))),
+    fullFio: findIdx(h => h.includes('фио полн') || h === 'полное фио'),
+    tabNum: findIdx(h => h.includes('таб')),
+    milkComp: findIdx(h => h.includes('молоко комп')),
+    milkIssue: findIdx(h => h.includes('молоко выдач')),
+    hireDate: findIdx(h => h.includes('дата прием') || h === 'прием'),
+    exclDate: findIdx(h => h.includes('дата искл') || h.includes('увольн')),
+    vacDays: findIdx(h => h.includes('отпуск')),
+    milkNote: findIdx(h => h.includes('молоко прим') || h.includes('примеч')),
   };
 }
 
@@ -1261,43 +1354,57 @@ function _parseEmpImportRows(tabName, rawRows) {
   const nonEmpty = (rawRows || []).filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
   if (!nonEmpty.length) return [];
 
-  const colMap = _detectEmpColMap(tabName, nonEmpty[0]);
+  const colMap = _detectEmpColMap(nonEmpty[0]);
   const startIdx = colMap ? 1 : 0;
-  // Если в начале без заголовка стоит порядковый номер №, смещаем на 1 не будем — пользователь грузит либо с заголовком, либо без №
-  const expectedCols = tabName === 'employees_rito' ? 7 : 10;
   const parsed = [];
 
   for (let i = startIdx; i < nonEmpty.length; i++) {
     const src = nonEmpty[i];
-    const row = new Array(expectedCols).fill('');
-    const getVal = (targetCol) => {
+    // Если заголовков нет, используем порядок единого 14-колоночного шаблона
+    const readField = (fieldKey, fallbackIdx) => {
       if (colMap) {
-        const srcIdx = colMap[targetCol];
-        return (srcIdx !== undefined && srcIdx >= 0) ? src[srcIdx] : '';
+        const idx = colMap[fieldKey];
+        return (idx !== undefined && idx >= 0) ? src[idx] : '';
       }
-      return src[targetCol];
+      return src[fallbackIdx];
     };
 
+    const sysId = String(readField('sysId', 0) ?? '').trim();
+    const service = String(readField('service', 1) ?? '').trim();
+    const section = String(readField('section', 2) ?? '').trim();
+    const brigade = String(readField('brigade', 3) ?? '').trim();
+    const pos = String(readField('pos', 4) ?? '').trim();
+    const shortFio = String(readField('shortFio', 5) ?? '').trim();
+    const fullFio = String(readField('fullFio', 6) ?? '').trim();
+    const realTab = String(readField('tabNum', 7) ?? '').trim();
+
+    // Если в файле указан Код системы (ID_001), на сервер сохраняем его в поле tab_num, а реальный Таб. № не затираем ID
+    const localMatch = _findLocalFullRecord(sysId || realTab);
+    const effectiveSysId = /^ID_/i.test(sysId)
+      ? sysId
+      : (localMatch && localMatch.id ? String(localMatch.id).trim() : '');
+    const idInt = effectiveSysId ? parseInt(effectiveSysId.replace(/\D/g, ''), 10) : NaN;
+    const isAnonRow = !isNaN(idInt);
+
+    const storedPos = (isAnonRow && pos && !pos.startsWith('Должность №')) ? `Должность №${idInt}` : (pos || (isAnonRow ? `Должность №${idInt}` : ''));
+    const storedShort = (isAnonRow && shortFio && !shortFio.startsWith('Работник №')) ? `Работник №${idInt}` : (shortFio || (isAnonRow ? `Работник №${idInt}` : ''));
+    const storedFull = (isAnonRow && fullFio && !fullFio.startsWith('СотрудникПолн №')) ? `СотрудникПолн №${idInt}` : (fullFio || (isAnonRow ? `СотрудникПолн №${idInt}` : ''));
+    const storedTab = effectiveSysId || realTab;
+
     if (tabName === 'employees_rito') {
-      for (let c = 0; c < 7; c++) {
-        row[c] = String(getVal(c) ?? '').trim();
-      }
+      const row = [service, section, brigade, storedPos, storedShort, storedFull, storedTab];
       if (row.some(v => v !== '')) parsed.push(row);
     } else {
-      row[0] = String(getVal(0) ?? '').trim();
-      row[1] = String(getVal(1) ?? '').trim();
-      row[2] = String(getVal(2) ?? '').trim();
-      row[3] = String(getVal(3) ?? '').trim();
-      row[4] = _parseImportBool(getVal(4));
-      row[5] = _parseImportBool(getVal(5));
-      row[6] = _normalizeImportDate(getVal(6));
-      row[7] = _normalizeImportDate(getVal(7));
-      const vacRaw = String(getVal(8) ?? '').trim();
+      const milkComp = _parseImportBool(readField('milkComp', 8));
+      const milkIssue = _parseImportBool(readField('milkIssue', 9));
+      const hireDate = _normalizeImportDate(readField('hireDate', 10));
+      const exclDate = _normalizeImportDate(readField('exclDate', 11));
+      const vacRaw = String(readField('vacDays', 12) ?? '').trim();
       const vacNum = parseInt(vacRaw, 10);
-      row[8] = vacRaw === '' || isNaN(vacNum) ? 28 : vacNum;
-      row[9] = String(getVal(9) ?? '').trim();
-      if (row[0] || row[1] || row[2] || row[3] || row[6] || row[7] || row[9]) {
-        parsed.push(row);
+      const vacDays = (vacRaw === '' || isNaN(vacNum)) ? 28 : vacNum;
+      const milkNote = String(readField('milkNote', 13) ?? '').trim();
+      if (storedPos || storedShort || storedFull || storedTab || hireDate || exclDate || milkNote) {
+        parsed.push([storedPos, storedShort, storedFull, storedTab, milkComp, milkIssue, hireDate, exclDate, vacDays, milkNote]);
       }
     }
   }
