@@ -300,7 +300,7 @@
     <div class="tabs-row">
       <div class="tabs" role="tablist" aria-label="Разделы">
         <button class="tab active" type="button" onclick="showTab('norms', this)">Нормы времени</button>
-        <button class="tab" type="button" onclick="showTab('employees', this)">Сотрудники</button>
+        <button class="tab" type="button" onclick="showTab('employees', this)">Сотрудники РТПС</button>
         <button class="tab" type="button" onclick="showTab('employees_rito', this)">Сотрудники РиТО</button>
         <button class="tab" type="button" onclick="showTab('inventory', this)">Локомотивы</button>
       </div>
@@ -805,6 +805,7 @@ function dragEndRow(){
 }
 async function saveAll(){
   if (!CAN_EDIT) return;
+  syncRtpsEmployeesFromRito();
   if (!hasUnsavedChanges()) return;
   state.year = Number(document.getElementById('year').value);
   const res = await fetch(`${API}/api/save`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(state)});
@@ -1027,12 +1028,68 @@ function updateTopActions(activeTab){
   }
 }
 
+function syncRtpsEmployeesFromRito() {
+  const ritoRows = Array.isArray(state?.employees_rito) ? state.employees_rito : [];
+  const rtpsRows = ritoRows.filter(r => {
+    const sec = String(r?.[1] ?? '').trim().toLowerCase().replace(/ё/g, 'е');
+    return sec.includes('ремонту тягового подвижного состава');
+  });
+  if (!rtpsRows.length) return false;
+
+  const oldEmp = Array.isArray(state?.employees) ? state.employees : [];
+  const byKey = new Map();
+  for (const er of oldEmp) {
+    if (!Array.isArray(er)) continue;
+    for (const idx of [3, 1, 2]) {
+      const k = String(er[idx] ?? '').trim().toLowerCase();
+      if (k && !byKey.has(k)) byKey.set(k, er);
+    }
+  }
+
+  const nextEmp = rtpsRows.map(r => {
+    const pos = String(r[3] ?? '').trim();
+    const shortFio = String(r[4] ?? '').trim();
+    const fullFio = String(r[5] ?? '').trim();
+    const tabNum = String(r[6] ?? '').trim();
+    const prev =
+      byKey.get(tabNum.toLowerCase()) ||
+      byKey.get(shortFio.toLowerCase()) ||
+      byKey.get(fullFio.toLowerCase()) ||
+      null;
+    if (prev) {
+      return [
+        pos,
+        shortFio,
+        fullFio,
+        tabNum,
+        Boolean(prev[4]),
+        Boolean(prev[5]),
+        prev[6] ?? '',
+        prev[7] ?? '',
+        prev[8] !== '' && prev[8] !== undefined && prev[8] !== null ? prev[8] : 28,
+        prev[9] ?? '',
+      ];
+    }
+    return [pos, shortFio, fullFio, tabNum, false, false, '', '', 28, ''];
+  });
+
+  if (JSON.stringify(nextEmp) === JSON.stringify(oldEmp)) return false;
+  state.employees = nextEmp;
+  renderTable('employees', state.employees, true);
+  if (typeof window.applyCustomLabels === 'function') window.applyCustomLabels();
+  updateSaveButton();
+  return true;
+}
+
 function showTab(id, btn){
   document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   btn.classList.add('active');
   clearEmpSelection();
+  if (id === 'employees') {
+    syncRtpsEmployeesFromRito();
+  }
   if (isEmpTab(id)) {
     resizeEmployeeTable(document.getElementById(id));
     applyEmpSelectionClasses();
@@ -1283,7 +1340,7 @@ function exportEmpExcel() {
       { wch: 24 }, // Молоко прим.
     ];
     const wb = XLSX.utils.book_new();
-    const sheetTitle = isRito ? 'Сотрудники РиТО' : 'Сотрудники';
+    const sheetTitle = isRito ? 'Сотрудники РиТО' : 'Сотрудники РТПС';
     XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
     const yearVal = document.getElementById('year')?.value || state.year || '';
     const fileName = `${sheetTitle.replace(/\s+/g, '_')}_${yearVal || 'export'}.xlsx`;
@@ -1486,6 +1543,9 @@ function applyEmpImportMode(mode) {
   selected[tabName] = -1;
   clearEmpSelection();
   renderTable(tabName, state[tabName], true);
+  if (tabName === 'employees_rito') {
+    syncRtpsEmployeesFromRito();
+  }
   updateSaveButton();
   if (typeof window.applyCustomLabels === 'function') {
     window.applyCustomLabels();
