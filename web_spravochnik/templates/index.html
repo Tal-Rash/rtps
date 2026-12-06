@@ -307,6 +307,8 @@
       <div class="tab-actions">
         <!-- Кнопки действий для вкладок "Сотрудники" и "Сотрудники РиТО" -->
         <div id="employeesTopActions" class="tab-action-group" style="display:none;">
+          <input id="pdnFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="handleLocalPdnFile(event)">
+          <button type="button" onclick="document.getElementById('pdnFileInput').click()" title="Локально в браузере загрузить файл ПДн (.xlsx или .csv) без отправки на сервер">Загрузить ПДн</button>
           <button type="button" onclick="copyEmpSelection()" title="Копировать выделенное в буфер обмена (Ctrl+C)">Копировать</button>
           <button id="empAddBtn" type="button" onclick="addRow(getActiveEmpTab())">+ строку</button>
           <button id="empDeleteBtn" type="button" onclick="deleteRow(getActiveEmpTab())">- строку</button>
@@ -1110,6 +1112,121 @@ try {
  * Утилиты автоматической разанонимизации (расшифровки) отчетов Excel в браузере.
  * Комментарии к коду на русском языке.
  * ========================================================================== */
+
+/* Локальная загрузка ПДн из .xlsx/.csv только в браузер (без отправки на сервер) */
+function _ensureXlsxLoaded(cb) {
+  if (window.XLSX) { cb(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  s.onload = cb;
+  s.onerror = () => alert('Не удалось загрузить библиотеку чтения Excel (SheetJS).');
+  document.head.appendChild(s);
+}
+
+function _parsePdnRowsToMap(rows) {
+  const map = {};
+  let loaded = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const parts = rows[i];
+    if (!parts || parts.length < 2) continue;
+    const id = parts[0] != null ? String(parts[0]).trim() : '';
+    const pos = parts[1] != null ? String(parts[1]).trim() : '';
+    if (!id || id.indexOf('Код') !== -1 || id.indexOf('Табельный') !== -1) continue;
+
+    let fullFio = '';
+    let shortFio = '';
+    let tab = '';
+    if (parts.length === 4) {
+      fullFio = parts[2] != null ? String(parts[2]).trim() : '';
+      shortFio = fullFio;
+      tab = parts[3] != null ? String(parts[3]).trim() : id;
+    } else if (parts.length >= 5) {
+      fullFio = parts[2] != null ? String(parts[2]).trim() : '';
+      const col3 = parts[3] != null ? String(parts[3]).trim() : '';
+      const col4 = parts[4] != null ? String(parts[4]).trim() : '';
+      if (col3 && /^\d+$/.test(col3) && !col4) {
+        shortFio = fullFio;
+        tab = col3;
+      } else {
+        shortFio = col3 || fullFio;
+        tab = col4 || col3 || id;
+      }
+    } else {
+      fullFio = parts[2] != null ? String(parts[2]).trim() : pos;
+      shortFio = fullFio;
+      tab = parts[3] != null ? String(parts[3]).trim() : id;
+    }
+
+    if (shortFio && /^\d+$/.test(shortFio)) shortFio = (fullFio && !/^\d+$/.test(fullFio)) ? fullFio : '';
+    if (fullFio && /^\d+$/.test(fullFio)) fullFio = (shortFio && !/^\d+$/.test(shortFio)) ? shortFio : '';
+    if (!fullFio) continue;
+
+    const num = parseInt(id.replace('ID_', ''), 10);
+    if (!isNaN(num)) {
+      map['Работник №' + num] = shortFio || fullFio;
+      map['СотрудникПолн №' + num] = fullFio;
+      map['Сотрудник №' + num] = fullFio;
+      if (pos) map['Должность №' + num] = pos;
+      map[id] = tab || id;
+      loaded++;
+    }
+  }
+  return { map, loaded };
+}
+
+function _applyLocalPdnMap(result) {
+  if (!result || !result.loaded) {
+    alert('В файле не найдено записей сотрудников (проверьте столбцы ID_001, Должность, ФИО).');
+    return;
+  }
+  localStorage.setItem('rtps_emp_dict', JSON.stringify(result.map));
+  renderAll();
+  if (typeof window.applyCustomLabels === 'function') {
+    window.applyCustomLabels();
+  }
+  alert('Локально в браузер загружено записей: ' + result.loaded + '. На сервер данные не отправлялись.');
+}
+
+function handleLocalPdnFile(event) {
+  const input = event.target;
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const nameLower = (file.name || '').toLowerCase();
+  input.value = '';
+
+  if (nameLower.endsWith('.xlsx') || nameLower.endsWith('.xls')) {
+    _ensureXlsxLoaded(() => {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
+          _applyLocalPdnMap(_parsePdnRowsToMap(rows));
+        } catch (err) {
+          alert('Ошибка чтения Excel файла: ' + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    });
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (evt) => {
+    const lines = String(evt.target.result || '').split(/\r?\n/);
+    const rows = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.indexOf('#') === 0) continue;
+      let parts = line.split(';');
+      if (parts.length < 2) parts = line.split(',');
+      rows.push(parts);
+    }
+    _applyLocalPdnMap(_parsePdnRowsToMap(rows));
+  };
+  reader.readAsText(file, 'UTF-8');
+}
 
 function getEmpReplacementPairs() {
   // Читаем словарь замен, игнорируя пустой rtps_emp_dict чтобы работал fallback на rtps_employees_full_dict
