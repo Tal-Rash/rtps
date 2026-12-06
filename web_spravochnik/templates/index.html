@@ -383,10 +383,11 @@ let state = null;
 let savedState = null;
 let canceledState = null;
   const EMP_HEADERS = ['Должность','ФИО','ФИО полное','Таб. №','Молоко комп','Молоко выдача','Дата приема','Дата искл.','Отпуск (дней)','Молоко прим.'];
+  const EMP_RITO_HEADERS = ['Служба','Участок','Бригада','Должность','ФИО','ФИО полное','Таб. №'];
   const headers = {
     norms: ['Месяц','Кал. дни','Раб. дни','Вых и празд.','40-ч','36-ч','Переносы дней','Праздники'],
     employees: EMP_HEADERS,
-    employees_rito: EMP_HEADERS,
+    employees_rito: EMP_RITO_HEADERS,
     inventory: ['Серия','Номер','Инвентарный №','Кол-во КП','Ко-во секций','8-значный номер','Год выпуска','Срок службы']
   };
   function isEmpTab(name){ return name === 'employees' || name === 'employees_rito'; }
@@ -454,7 +455,7 @@ function renderTable(name, rows, editableRows){
         <col style="width:200px">
         <col>
       </colgroup>`
-    : isEmpTab(name)
+    : name === 'employees'
       ? `<colgroup>
           <col style="width:42px">
           <col style="width:240px">
@@ -467,6 +468,17 @@ function renderTable(name, rows, editableRows){
           <col style="width:120px">
           <col style="width:110px">
           <col>
+        </colgroup>`
+    : name === 'employees_rito'
+      ? `<colgroup>
+          <col style="width:42px">
+          <col style="width:150px">
+          <col style="width:150px">
+          <col style="width:130px">
+          <col style="width:220px">
+          <col style="width:160px">
+          <col style="width:220px">
+          <col style="width:120px">
         </colgroup>`
     : name === 'inventory'
       ? `<colgroup>
@@ -511,13 +523,16 @@ function renderTable(name, rows, editableRows){
     html += `<tr class="${rowClass}" onclick="selectRow('${name}', ${r})"${trDraggable}>${rowNumCell}`;
     headers[name].forEach((_, c) => {
       const val = row[c] ?? '';
-      if(isEmpTab(name) && (c === 4 || c === 5)){
+      if (name === 'employees_rito') {
+        const cls = c < 6 ? 'left' : '';
+        html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><textarea class="${cls}" rows="1" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r}); autoResizeTextarea(this);" oninput="setCell('${name}',${r},${c},this.value); autoResizeTextarea(this);"` : 'readonly'}>${escapeHtml(val)}</textarea></td>`;
+      } else if(name === 'employees' && (c === 4 || c === 5)){
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><input type="checkbox" ${val ? 'checked' : ''} ${CAN_EDIT ? `onclick="event.stopPropagation()" onchange="setCell('${name}',${r},${c},this.checked)"` : 'disabled'}></td>`;
-      } else if (isEmpTab(name) && (c === 6 || c === 7)) {
+      } else if (name === 'employees' && (c === 6 || c === 7)) {
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><input type="date" value="${escapeHtml(val)}" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r});" onchange="setCell('${name}',${r},${c},this.value)"` : 'disabled'}></td>`;
-      } else if (isEmpTab(name) && c === 8) {
+      } else if (name === 'employees' && c === 8) {
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><input class="num" type="number" min="0" max="100" value="${escapeHtml(val !== '' && val !== null && val !== undefined ? val : 28)}" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r});" oninput="setCell('${name}',${r},${c},this.value===''?28:(parseInt(this.value)||0))"` : 'readonly'}></td>`;
-      } else if (isEmpTab(name)) {
+      } else if (name === 'employees') {
         const cls = c < 3 ? 'left' : '';
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><textarea class="${cls}" rows="1" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r}); autoResizeTextarea(this);" oninput="setCell('${name}',${r},${c},this.value); autoResizeTextarea(this);"` : 'readonly'}>${escapeHtml(val)}</textarea></td>`;
       } else if (name === 'inventory' && c === 2) {
@@ -605,8 +620,12 @@ function setCell(name, row, col, value){
   state[name][row][col] = value;
   updateSaveButton();
 
-  // Автоматическое подтягивание ФИО и Должности из CSV при вводе ID в столбце Таб. № (col 3)
-  if (isEmpTab(name) && col === 3 && value && String(value).trim()) {
+  // Автоматическое подтягивание ФИО и Должности из CSV при вводе ID в столбце Таб. №
+  const tabCol = (name === 'employees_rito') ? 6 : 3;
+  const posCol = (name === 'employees_rito') ? 3 : 0;
+  const nameCol = (name === 'employees_rito') ? 4 : 1;
+  const fullCol = (name === 'employees_rito') ? 5 : 2;
+  if (isEmpTab(name) && col === tabCol && value && String(value).trim()) {
     if (lookupTimer) clearTimeout(lookupTimer);
     lookupTimer = setTimeout(() => {
       const query = String(value).trim();
@@ -614,11 +633,11 @@ function setCell(name, row, col, value){
         .then(res => res.json())
         .then(info => {
           if (info && info.tab_num) {
-            state[name][row][3] = info.tab_num;
+            state[name][row][tabCol] = info.tab_num;
             if (info.found) {
-              if (info.pos) state[name][row][0] = info.pos;
-              if (info.name) state[name][row][1] = info.name;
-              if (info.full_name) state[name][row][2] = info.full_name;
+              if (info.pos) state[name][row][posCol] = info.pos;
+              if (info.name) state[name][row][nameCol] = info.name;
+              if (info.full_name) state[name][row][fullCol] = info.full_name;
             }
             renderTable(name, state[name], true);
             updateSaveButton();
@@ -636,7 +655,7 @@ function addRow(name){
   }
   const cols = headers[name].length;
   const newRow = Array(cols).fill('');
-  if (isEmpTab(name) && cols > 8) newRow[8] = 28;
+  if (name === 'employees' && cols > 8) newRow[8] = 28;
   state[name].push(newRow);
   renderTable(name, state[name], true);
   updateSaveButton();
@@ -1454,7 +1473,7 @@ function getEmpCellText(r, c) {
     if (ta) return ta.value;
   }
   const val = state?.[tabName]?.[r]?.[c];
-  if (c === 4 || c === 5) return val ? '1' : '0';
+  if (tabName === 'employees' && (c === 4 || c === 5)) return val ? '1' : '0';
   return val !== undefined && val !== null ? String(val) : '';
 }
 

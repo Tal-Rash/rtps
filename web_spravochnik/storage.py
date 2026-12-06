@@ -59,6 +59,13 @@ def ensure_db() -> None:
                     cur.execute(f"ALTER TABLE {emp_table} ADD COLUMN hire_date TEXT DEFAULT ''")
                 if "vacation_days" not in emp_cols:
                     cur.execute(f"ALTER TABLE {emp_table} ADD COLUMN vacation_days INT DEFAULT 28")
+                if emp_table == "employees_rito":
+                    if "service" not in emp_cols:
+                        cur.execute("ALTER TABLE employees_rito ADD COLUMN service TEXT DEFAULT ''")
+                    if "section" not in emp_cols:
+                        cur.execute("ALTER TABLE employees_rito ADD COLUMN section TEXT DEFAULT ''")
+                    if "brigade" not in emp_cols:
+                        cur.execute("ALTER TABLE employees_rito ADD COLUMN brigade TEXT DEFAULT ''")
 
             # Таблица инвентаря (парк локомотивов)
             cur.execute("""
@@ -148,6 +155,43 @@ def _load_employees_table(cur: sqlite3.Cursor, table_name: str, year: int) -> li
     return rows
 
 
+def _load_employees_rito(cur: sqlite3.Cursor, year: int) -> list:
+    """Загрузчик списка сотрудников РиТО (Служба, Участок, Бригада, Должность, ФИО, ФИО полное, Таб. №)."""
+    rows = []
+    emp_idx = 0
+    for row in cur.execute(
+        """
+        SELECT service, section, brigade, pos, name, full_name, tab_num
+        FROM employees_rito
+        WHERE y=?
+        ORDER BY rowid
+        """,
+        (year,),
+    ):
+        emp_idx += 1
+        service = text(row["service"])
+        section = text(row["section"])
+        brigade = text(row["brigade"])
+        pos = text(row["pos"])
+        name = text(row["name"])
+        full_name = text(row["full_name"])
+        raw_tab = text(row["tab_num"])
+
+        # Если запись хранится в анонимизированном виде (ID_xxx / Работник №), формируем стандартные плейсхолдеры
+        if (raw_tab and raw_tab.startswith("ID_")) or name.startswith("Работник №"):
+            num_part = emp_idx
+            digits = "".join(ch for ch in raw_tab if ch.isdigit()) if raw_tab else ""
+            if digits:
+                num_part = int(digits)
+            pos = f"Должность №{num_part}"
+            name = f"Работник №{num_part}"
+            full_name = f"СотрудникПолн №{num_part}"
+            raw_tab = f"ID_{num_part:03d}"
+
+        rows.append([service, section, brigade, pos, name, full_name, raw_tab])
+    return rows
+
+
 def load_state(year: int) -> dict:
     """Загрузка полного состояния справочника (нормы, сотрудники, сотрудники РиТО, локомотивы) за выбранный год."""
     norms = [[MONTHS[r], "", "", "", "", "", "", ""] for r in range(12)]
@@ -166,7 +210,7 @@ def load_state(year: int) -> dict:
 
         # 2. Загрузка сотрудников и сотрудников РиТО
         employees = _load_employees_table(cur, "employees", year)
-        employees_rito = _load_employees_table(cur, "employees_rito", year)
+        employees_rito = _load_employees_rito(cur, year)
 
         # 3. Загрузка локомотивов инвентарного парка
         inventory_rows = cur.execute(
@@ -356,6 +400,39 @@ def _save_employees_table(cur: sqlite3.Cursor, table_name: str, year: int, emplo
     )
 
 
+def _save_employees_rito(cur: sqlite3.Cursor, year: int, employees_rito: list) -> None:
+    """Сохраняет список сотрудников РиТО за указанный год."""
+    cur.execute("DELETE FROM employees_rito WHERE y=?", (year,))
+    rito_rows = []
+    for row in employees_rito:
+        row = list(row or []) + [""] * 7
+        service, section, brigade, pos, name, full_name, tab_num = [text(v).strip() for v in row[:7]]
+
+        search_key = tab_num or name or full_name
+        if search_key:
+            info = lookup_private_employee(search_key)
+            if info:
+                if not pos or pos.startswith("Должность №"):
+                    pos = info.get("pos") or pos
+                if not name or name.startswith("Работник №"):
+                    name = info.get("name") or name
+                if not full_name or full_name.startswith("СотрудникПолн №"):
+                    full_name = info.get("full_name") or full_name
+                if not tab_num or tab_num.isdigit():
+                    tab_num = info.get("tab_num") or tab_num
+
+        if service or section or brigade or pos or name or full_name or tab_num:
+            rito_rows.append((year, service, section, brigade, pos, name, full_name, tab_num))
+
+    cur.executemany(
+        """
+        INSERT INTO employees_rito (y, service, section, brigade, pos, name, full_name, tab_num)
+        VALUES (?,?,?,?,?,?,?,?)
+        """,
+        rito_rows,
+    )
+
+
 def save_state(payload: dict) -> None:
     """Атомарное сохранение изменений справочника за указанный год."""
     year = int(payload.get("year") or dt.date.today().year)
@@ -380,7 +457,7 @@ def save_state(payload: dict) -> None:
 
             # 2. Сохранение сотрудников и сотрудников РиТО
             _save_employees_table(cur, "employees", year, employees)
-            _save_employees_table(cur, "employees_rito", year, employees_rito)
+            _save_employees_rito(cur, year, employees_rito)
 
             # 3. Обновление инвентарного парка локомотивов
             existing_rows = cur.execute(
