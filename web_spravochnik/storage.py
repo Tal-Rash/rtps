@@ -314,27 +314,41 @@ def lookup_private_employee(id_input: str) -> dict:
         r_full = r[2] if len(r) > 2 else ""
         r_short = r[3] if len(r) > 3 else r_full
         r_tab = r[4] if len(r) > 4 else ""
+        r_service = r[5] if len(r) > 5 else ""
+        r_section = r[6] if len(r) > 6 else ""
+        r_brigade = r[7] if len(r) > 7 else ""
 
         r_num_digits = "".join(c for c in r_id if c.isdigit())
         r_int = int(r_num_digits) if r_num_digits else None
         r_tab_digits = "".join(c for c in r_tab if c.isdigit())
         r_tab_int = int(r_tab_digits) if r_tab_digits else None
 
+        found_payload = {
+            "pos": r_pos,
+            "name": r_short,
+            "full_name": r_full,
+            "tab_num": r_id,
+            "service": r_service,
+            "section": r_section,
+            "brigade": r_brigade,
+            "found": True,
+        }
+
         # 1. Совпадение по анонимному ID (ID_001)
         if raw.upper() == r_id.upper():
-            return {"pos": r_pos, "name": r_short, "full_name": r_full, "tab_num": r_id, "found": True}
+            return found_payload
 
         # 2. Совпадение по реальному табельному номеру
         if r_tab and (raw == r_tab or (raw_int is not None and r_tab_int is not None and raw_int == r_tab_int)):
-            return {"pos": r_pos, "name": r_short, "full_name": r_full, "tab_num": r_id, "found": True}
+            return found_payload
 
         # 3. Совпадение по порядковому номеру (например 1, 001)
         if raw_int is not None and r_int is not None and raw_int == r_int:
-            return {"pos": r_pos, "name": r_short, "full_name": r_full, "tab_num": r_id, "found": True}
+            return found_payload
 
         # 4. Совпадение по подстроке ФИО
         if raw_lower and (raw_lower in r_short.lower() or raw_lower in r_full.lower()):
-            return {"pos": r_pos, "name": r_short, "full_name": r_full, "tab_num": r_id, "found": True}
+            return found_payload
 
     # Если в файле нет, но передан номер < 1000 — возвращаем канонический ID_00X
     if raw_int is not None and raw_int < 1000:
@@ -365,6 +379,12 @@ def _save_employees_table(cur: sqlite3.Cursor, table_name: str, year: int, emplo
         if search_key:
             info = lookup_private_employee(search_key)
             if info:
+                if not service:
+                    service = info.get("service") or service
+                if not section:
+                    section = info.get("section") or section
+                if not brigade:
+                    brigade = info.get("brigade") or brigade
                 if not pos or pos.startswith("Должность №"):
                     pos = info.get("pos") or pos
                 if not name or name.startswith("Работник №"):
@@ -412,6 +432,12 @@ def _save_employees_rito(cur: sqlite3.Cursor, year: int, employees_rito: list) -
         if search_key:
             info = lookup_private_employee(search_key)
             if info:
+                if not service:
+                    service = info.get("service") or service
+                if not section:
+                    section = info.get("section") or section
+                if not brigade:
+                    brigade = info.get("brigade") or brigade
                 if not pos or pos.startswith("Должность №"):
                     pos = info.get("pos") or pos
                 if not name or name.startswith("Работник №"):

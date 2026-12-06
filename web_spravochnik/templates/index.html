@@ -635,6 +635,11 @@ function setCell(name, row, col, value){
           if (info && info.tab_num) {
             state[name][row][tabCol] = info.tab_num;
             if (info.found) {
+              if (name === 'employees_rito') {
+                if (info.service) state[name][row][0] = info.service;
+                if (info.section) state[name][row][1] = info.section;
+                if (info.brigade) state[name][row][2] = info.brigade;
+              }
               if (info.pos) state[name][row][posCol] = info.pos;
               if (info.name) state[name][row][nameCol] = info.name;
               if (info.full_name) state[name][row][fullCol] = info.full_name;
