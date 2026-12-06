@@ -201,6 +201,8 @@
     .selected-row { outline: 2px solid #7aa7ff; outline-offset: -2px; background: #f3f8ff; }
     .deleted-row { opacity: .55; }
     .deleted-row td, .deleted-row td input { color: #8b96a8; text-decoration: line-through; text-decoration-thickness: 1.5px; }
+    .dismissed-row td { background: #f1f5f9 !important; opacity: 0.72; }
+    .dismissed-row textarea, .dismissed-row input { color: #64748b; }
     td input:focus,
     td input:focus-visible {
       outline: none;
@@ -305,11 +307,12 @@
         <button class="tab" type="button" onclick="showTab('inventory', this)">Локомотивы</button>
       </div>
       <div class="tab-actions">
-        <!-- Кнопки действий для вкладок "Сотрудники" и "Сотрудники РиТО" -->
+        <!-- Кнопки действий для вкладок "Сотрудники РТПС" и "Сотрудники РиТО" -->
         <div id="employeesTopActions" class="tab-action-group" style="display:none;">
           <input id="pdnFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="handleLocalPdnFile(event)">
           <input id="empImportFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="handleEmpImportFile(event)">
           <button type="button" onclick="document.getElementById('pdnFileInput').click()" title="Локально в браузере загрузить файл ПДн (.xlsx или .csv) без отправки на сервер">Загрузить ПДн</button>
+          <button id="toggleDismissedBtn" type="button" onclick="toggleDismissedEmployees()" title="Показать или скрыть уволенных сотрудников">Показать уволенных</button>
           <button id="empImportBtn" type="button" onclick="document.getElementById('empImportFileInput').click()" title="Импортировать список сотрудников из Excel или CSV">Импорт Excel</button>
           <button id="empExportBtn" type="button" onclick="exportEmpExcel()" title="Выгрузить текущий список сотрудников в Excel">Экспорт Excel</button>
           <button type="button" onclick="copyEmpSelection()" title="Копировать выделенное в буфер обмена (Ctrl+C)">Копировать</button>
@@ -396,6 +399,8 @@
 <script>
 const API = '{{APP_PREFIX}}';
 const CAN_EDIT = {{CAN_EDIT}};
+const IS_ADMIN = {{IS_ADMIN}};
+let showDismissedEmp = false;
 let state = null;
 let savedState = null;
 let canceledState = null;
@@ -518,7 +523,11 @@ function renderTable(name, rows, editableRows){
     : `<thead><tr><th style="width:42px">№</th>` + headers[name].map(h => `<th>${h}</th>`).join('') + `</tr></thead>`;
 
   let html = '<div class="table-shell"><table' + (tableClass || employeesTableClass) + '>' + colGroup + theadHtml + '<tbody>';
+  let visibleNum = 0;
   rows.forEach((row, r) => {
+    const isDismissed = isEmpTab(name) && isEmpRowDismissed(name, row);
+    if (!showDismissedEmp && isDismissed) return;
+    visibleNum++;
     const isDeleted = name === 'inventory' && Number(row[8] || 0) > 0;
     const isDraggable = (name === 'inventory' || isEmpTab(name)) && CAN_EDIT;
     // Для таблиц сотрудников перетаскивание привязано к ячейке с номером строки (td.row-num)
@@ -530,12 +539,13 @@ function renderTable(name, rows, editableRows){
     const isSelected = selected[name] === r;
     const rowClass = [
       isDeleted ? 'deleted-row' : '',
+      isDismissed ? 'dismissed-row' : '',
       isSelected ? 'selected-row' : '',
     ].filter(Boolean).join(' ');
 
     const rowNumCell = isEmpTab(name)
-      ? `<td class="row-num" data-row="${r}" ${CAN_EDIT ? `draggable="true" ondragstart="dragStartRow(event, '${name}', ${r})" ondragend="dragEndRow(event)"` : ''} style="${isDraggable ? 'cursor:grab;' : 'cursor:pointer;'}" title="${isDraggable ? 'Клик — выделить строку, перетаскивание — изменить порядок' : 'Клик — выделить строку'}">${r + 1}</td>`
-      : `<td style="${isDraggable ? 'cursor:grab;' : ''}">${r + 1}</td>`;
+      ? `<td class="row-num" data-row="${r}" ${CAN_EDIT ? `draggable="true" ondragstart="dragStartRow(event, '${name}', ${r})" ondragend="dragEndRow(event)"` : ''} style="${isDraggable ? 'cursor:grab;' : 'cursor:pointer;'}" title="${isDraggable ? 'Клик — выделить строку, перетаскивание — изменить порядок' : 'Клик — выделить строку'}">${visibleNum}</td>`
+      : `<td style="${isDraggable ? 'cursor:grab;' : ''}">${visibleNum}</td>`;
 
     html += `<tr class="${rowClass}" onclick="selectRow('${name}', ${r})"${trDraggable}>${rowNumCell}`;
     headers[name].forEach((_, c) => {
@@ -688,6 +698,7 @@ function setCell(name, row, col, value){
 }
 function addRow(name){
   if (!CAN_EDIT) return;
+  if (isEmpTab(name) && !IS_ADMIN) return;
   if (name === 'inventory') {
     openAddLocomotiveModal();
     return;
@@ -701,15 +712,25 @@ function addRow(name){
 }
 function deleteRow(name){
   if (!CAN_EDIT) return;
+  if (isEmpTab(name) && !IS_ADMIN) return;
   if (name === 'inventory') {
     softDeleteInventory();
     return;
   }
-  const row = selected[name] >= 0 ? selected[name] : state[name].length - 1;
+  let row = selected[name];
+  if (row < 0) {
+    for (let i = state[name].length - 1; i >= 0; i--) {
+      if (showDismissedEmp || !isEmpRowDismissed(name, state[name][i])) {
+        row = i;
+        break;
+      }
+    }
+  }
   if(row >= 0) state[name].splice(row, 1);
   selected[name] = -1;
   if (isEmpTab(name)) {
     clearEmpSelection();
+    updateDismissedButton();
   }
   renderTable(name, state[name], true);
   updateSaveButton();
@@ -1007,6 +1028,57 @@ function submitAddLocomotive(){
   renderTable('inventory', state.inventory, true);
   updateSaveButton();
 }
+function getDismissedKeySet() {
+  const keys = new Set();
+  const empRows = Array.isArray(state?.employees) ? state.employees : [];
+  for (const r of empRows) {
+    if (!Array.isArray(r) || String(r[7] ?? '').trim() === '') continue;
+    for (const idx of [3, 1, 2]) {
+      const k = String(r[idx] ?? '').trim().toLowerCase();
+      if (k) keys.add(k);
+    }
+  }
+  return keys;
+}
+
+function isEmpRowDismissed(tabName, row) {
+  if (!Array.isArray(row)) return false;
+  if (tabName === 'employees') {
+    return String(row[7] ?? '').trim() !== '';
+  }
+  if (tabName === 'employees_rito') {
+    const keys = getDismissedKeySet();
+    if (!keys.size) return false;
+    for (const idx of [6, 4, 5]) {
+      const k = String(row[idx] ?? '').trim().toLowerCase();
+      if (k && keys.has(k)) return true;
+    }
+  }
+  return false;
+}
+
+function updateDismissedButton() {
+  const btn = document.getElementById('toggleDismissedBtn');
+  if (!btn) return;
+  const tabName = getActiveEmpTab();
+  const rows = Array.isArray(state?.[tabName]) ? state[tabName] : [];
+  const dismissedCount = rows.filter(r => isEmpRowDismissed(tabName, r)).length;
+  btn.classList.toggle('primary', showDismissedEmp);
+  btn.textContent = showDismissedEmp
+    ? `Скрыть уволенных${dismissedCount ? ` (${dismissedCount})` : ''}`
+    : `Показать уволенных${dismissedCount ? ` (${dismissedCount})` : ''}`;
+}
+
+function toggleDismissedEmployees() {
+  showDismissedEmp = !showDismissedEmp;
+  const tabName = getActiveEmpTab();
+  selected[tabName] = -1;
+  clearEmpSelection();
+  renderTable(tabName, state[tabName], true);
+  if (typeof window.applyCustomLabels === 'function') window.applyCustomLabels();
+  updateDismissedButton();
+}
+
 // Управление отображением кнопок действий в шапке в зависимости от выбранной вкладки
 function updateTopActions(activeTab){
   const empGroup = document.getElementById('employeesTopActions');
@@ -1016,9 +1088,12 @@ function updateTopActions(activeTab){
     const empAddBtn = document.getElementById('empAddBtn');
     const empDeleteBtn = document.getElementById('empDeleteBtn');
     const empImportBtn = document.getElementById('empImportBtn');
-    if (empAddBtn) empAddBtn.style.display = CAN_EDIT ? '' : 'none';
-    if (empDeleteBtn) empDeleteBtn.style.display = CAN_EDIT ? '' : 'none';
-    if (empImportBtn) empImportBtn.style.display = CAN_EDIT ? '' : 'none';
+    const empExportBtn = document.getElementById('empExportBtn');
+    if (empAddBtn) empAddBtn.style.display = IS_ADMIN ? '' : 'none';
+    if (empDeleteBtn) empDeleteBtn.style.display = IS_ADMIN ? '' : 'none';
+    if (empImportBtn) empImportBtn.style.display = IS_ADMIN ? '' : 'none';
+    if (empExportBtn) empExportBtn.style.display = IS_ADMIN ? '' : 'none';
+    if (isEmpTab(activeTab)) updateDismissedButton();
   }
   if (invGroup) {
     invGroup.style.display = (activeTab === 'inventory' && CAN_EDIT) ? 'flex' : 'none';
@@ -1267,6 +1342,7 @@ function _findLocalFullRecord(query) {
 
 /* Экспорт активной вкладки сотрудников ("Сотрудники" или "Сотрудники РиТО") по единому шаблону в Excel */
 function exportEmpExcel() {
+  if (!IS_ADMIN) return;
   const tabName = getActiveEmpTab();
   const rows = Array.isArray(state[tabName]) ? state[tabName] : [];
   const isRito = (tabName === 'employees_rito');
@@ -1554,7 +1630,7 @@ function applyEmpImportMode(mode) {
 }
 
 function handleEmpImportFile(event) {
-  if (!CAN_EDIT) return;
+  if (!IS_ADMIN) return;
   const input = event.target;
   const file = input && input.files && input.files[0];
   if (!file) return;

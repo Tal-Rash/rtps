@@ -143,6 +143,7 @@ def get_session(request: Request) -> dict | None:
     if not mod_role:
         return None
     can_edit = mod_role in ("edit", "editor", "admin")
+    is_admin = (role == "admin") or (mod_role == "admin")
     return {
         "user_id": user_id,
         "role": role,
@@ -150,6 +151,7 @@ def get_session(request: Request) -> dict | None:
         "modules": mods,
         "full_name": full_name,
         "can_edit": can_edit,
+        "is_admin": is_admin,
     }
 
 
@@ -174,6 +176,7 @@ async def index(request: Request):
         "USER_NAME": session["full_name"],
         "USER_ROLE": session["mod_role"],
         "CAN_EDIT": "true" if session["can_edit"] else "false",
+        "IS_ADMIN": "true" if session["is_admin"] else "false",
         "MAIN_SITE_URL": MAIN_SITE_URL,
     }
     response = templates.TemplateResponse(request=request, name="index.html", context=context)
@@ -232,6 +235,19 @@ async def api_post_save(request: Request):
 
     try:
         payload = await request.json()
+        # Обычный редактор не может добавлять/удалять/импортировать сотрудников — проверяем состав строк
+        if not session.get("is_admin"):
+            year = int(payload.get("year") or dt.date.today().year)
+            current = await asyncio.to_thread(load_state, year)
+            for key, tab_col in (("employees", 3), ("employees_rito", 6)):
+                if key in payload:
+                    old_rows = current.get(key) or []
+                    new_rows = payload.get(key) or []
+                    if len(old_rows) != len(new_rows):
+                        return JSONResponse(
+                            {"ok": False, "error": "Добавление, удаление и импорт сотрудников доступны только администратору"},
+                            status_code=403,
+                        )
         await asyncio.to_thread(save_state, payload)
         return JSONResponse({"ok": True})
     except Exception as exc:
