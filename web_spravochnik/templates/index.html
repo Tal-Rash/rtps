@@ -1352,11 +1352,13 @@ function _detectEmpColMap(headerRow) {
 
 function _parseEmpImportRows(tabName, rawRows) {
   const nonEmpty = (rawRows || []).filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== ''));
-  if (!nonEmpty.length) return [];
+  if (!nonEmpty.length) return { rows: [], pdnMap: {}, pdnRecords: [] };
 
   const colMap = _detectEmpColMap(nonEmpty[0]);
   const startIdx = colMap ? 1 : 0;
   const parsed = [];
+  const pdnMap = {};
+  const pdnRecords = [];
 
   for (let i = startIdx; i < nonEmpty.length; i++) {
     const src = nonEmpty[i];
@@ -1386,6 +1388,37 @@ function _parseEmpImportRows(tabName, rawRows) {
     const idInt = effectiveSysId ? parseInt(effectiveSysId.replace(/\D/g, ''), 10) : NaN;
     const isAnonRow = !isNaN(idInt);
 
+    // Пополняем локальный словарь браузера реальными данными из файла, чтобы экран сразу расшифровывался
+    if (isAnonRow && (pos || shortFio || fullFio || realTab)) {
+      const dispShort = (shortFio && !shortFio.startsWith('Работник №')) ? shortFio : (localMatch?.shortFio || '');
+      const dispFull = (fullFio && !fullFio.startsWith('СотрудникПолн №')) ? fullFio : (localMatch?.fullFio || dispShort);
+      const dispPos = (pos && !pos.startsWith('Должность №')) ? pos : (localMatch?.pos || '');
+      const dispTab = (realTab && !/^ID_/i.test(realTab)) ? realTab : (localMatch?.tab || '');
+      if (dispShort || dispFull) pdnMap['Работник №' + idInt] = dispShort || dispFull;
+      if (dispFull) {
+        pdnMap['СотрудникПолн №' + idInt] = dispFull;
+        pdnMap['Сотрудник №' + idInt] = dispFull;
+      }
+      if (dispPos) pdnMap['Должность №' + idInt] = dispPos;
+      if (dispTab) pdnMap[effectiveSysId] = dispTab;
+      if (dispShort || dispFull || dispPos || dispTab) {
+        pdnRecords.push({
+          id: effectiveSysId,
+          pos: dispPos,
+          fio: dispShort || dispFull,
+          shortFio: dispShort || dispFull,
+          fullFio: dispFull,
+          name: dispShort || dispFull,
+          full_name: dispFull,
+          tab: dispTab || effectiveSysId,
+          tab_num: dispTab || effectiveSysId,
+          service: service || (localMatch?.service || ''),
+          section: section || (localMatch?.section || ''),
+          brigade: brigade || (localMatch?.brigade || ''),
+        });
+      }
+    }
+
     const storedPos = (isAnonRow && pos && !pos.startsWith('Должность №')) ? `Должность №${idInt}` : (pos || (isAnonRow ? `Должность №${idInt}` : ''));
     const storedShort = (isAnonRow && shortFio && !shortFio.startsWith('Работник №')) ? `Работник №${idInt}` : (shortFio || (isAnonRow ? `Работник №${idInt}` : ''));
     const storedFull = (isAnonRow && fullFio && !fullFio.startsWith('СотрудникПолн №')) ? `СотрудникПолн №${idInt}` : (fullFio || (isAnonRow ? `СотрудникПолн №${idInt}` : ''));
@@ -1408,7 +1441,7 @@ function _parseEmpImportRows(tabName, rawRows) {
       }
     }
   }
-  return parsed;
+  return { rows: parsed, pdnMap, pdnRecords };
 }
 
 function closeEmpImportModal() {
@@ -1416,10 +1449,35 @@ function closeEmpImportModal() {
   document.getElementById('empImportModeModal')?.classList.remove('show');
 }
 
+function _mergeLocalPdnFromImport(pdnMap, pdnRecords) {
+  try {
+    if (pdnMap && Object.keys(pdnMap).length) {
+      let existingMap = {};
+      try { existingMap = JSON.parse(localStorage.getItem('rtps_emp_dict') || '{}') || {}; } catch (e) {}
+      Object.assign(existingMap, pdnMap);
+      localStorage.setItem('rtps_emp_dict', JSON.stringify(existingMap));
+    }
+    if (pdnRecords && pdnRecords.length) {
+      let existingRecs = [];
+      try { existingRecs = JSON.parse(localStorage.getItem('rtps_employees_full_dict') || '[]') || []; } catch (e) {}
+      if (!Array.isArray(existingRecs)) existingRecs = [];
+      const byId = new Map();
+      for (const r of existingRecs) {
+        if (r && r.id) byId.set(String(r.id).toUpperCase(), r);
+      }
+      for (const r of pdnRecords) {
+        if (r && r.id) byId.set(String(r.id).toUpperCase(), r);
+      }
+      localStorage.setItem('rtps_employees_full_dict', JSON.stringify(Array.from(byId.values())));
+    }
+  } catch (e) {}
+}
+
 function applyEmpImportMode(mode) {
   if (!pendingEmpImport) return;
-  const { tabName, rows } = pendingEmpImport;
+  const { tabName, rows, pdnMap, pdnRecords } = pendingEmpImport;
   closeEmpImportModal();
+  _mergeLocalPdnFromImport(pdnMap, pdnRecords);
   if (mode === 'replace') {
     state[tabName] = rows;
   } else {
@@ -1445,13 +1503,13 @@ function handleEmpImportFile(event) {
   input.value = '';
 
   const processParsedRows = (rawRows) => {
-    const rows = _parseEmpImportRows(tabName, rawRows);
+    const { rows, pdnMap, pdnRecords } = _parseEmpImportRows(tabName, rawRows);
     if (!rows.length) {
       alert('В файле не найдено строк для импорта.');
       return;
     }
     const existingCount = (state[tabName] || []).length;
-    pendingEmpImport = { tabName, rows };
+    pendingEmpImport = { tabName, rows, pdnMap, pdnRecords };
     if (existingCount === 0) {
       applyEmpImportMode('replace');
       return;
