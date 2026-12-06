@@ -1484,7 +1484,7 @@ function applyEmpImportMode(mode) {
     state[tabName] = [...(state[tabName] || []), ...rows];
   }
   selected[tabName] = -1;
-  clearEmpCellSelection();
+  clearEmpSelection();
   renderTable(tabName, state[tabName], true);
   updateSaveButton();
   if (typeof window.applyCustomLabels === 'function') {
