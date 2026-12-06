@@ -364,6 +364,40 @@ def lookup_private_employee(id_input: str) -> dict:
     return {"tab_num": raw, "name": raw, "full_name": raw, "pos": "", "found": False}
 
 
+def _merge_employee_lookup(
+    search_key: str,
+    pos: str,
+    name: str,
+    full_name: str,
+    tab_num: str,
+    service: str = "",
+    section: str = "",
+    brigade: str = "",
+) -> tuple[str, str, str, str, str, str, str]:
+    """Подтягивает данные сотрудника из локального файла, не подставляя табельный в ФИО при отсутствии записи."""
+    if not search_key:
+        return service, section, brigade, pos, name, full_name, tab_num
+    info = lookup_private_employee(search_key)
+    if not info:
+        return service, section, brigade, pos, name, full_name, tab_num
+    if info.get("found"):
+        if not service:
+            service = info.get("service") or service
+        if not section:
+            section = info.get("section") or section
+        if not brigade:
+            brigade = info.get("brigade") or brigade
+        if not pos or pos.startswith("Должность №"):
+            pos = info.get("pos") or pos
+        if not name or name.startswith("Работник №"):
+            name = info.get("name") or name
+        if not full_name or full_name.startswith("СотрудникПолн №"):
+            full_name = info.get("full_name") or full_name
+    if info.get("tab_num") and (not tab_num or tab_num.isdigit()):
+        tab_num = info.get("tab_num") or tab_num
+    return service, section, brigade, pos, name, full_name, tab_num
+
+
 def _save_employees_table(cur: sqlite3.Cursor, table_name: str, year: int, employees: list) -> None:
     """Общая функция сохранения списка сотрудников в указанную таблицу за год."""
     if table_name not in ("employees", "employees_rito"):
@@ -376,23 +410,9 @@ def _save_employees_table(cur: sqlite3.Cursor, table_name: str, year: int, emplo
 
         # Автоподтягивание данных сотрудника по табельному/ID при необходимости
         search_key = tab_num or name or full_name
-        if search_key:
-            info = lookup_private_employee(search_key)
-            if info:
-                if not service:
-                    service = info.get("service") or service
-                if not section:
-                    section = info.get("section") or section
-                if not brigade:
-                    brigade = info.get("brigade") or brigade
-                if not pos or pos.startswith("Должность №"):
-                    pos = info.get("pos") or pos
-                if not name or name.startswith("Работник №"):
-                    name = info.get("name") or name
-                if not full_name or full_name.startswith("СотрудникПолн №"):
-                    full_name = info.get("full_name") or full_name
-                if not tab_num or tab_num.isdigit():
-                    tab_num = info.get("tab_num") or tab_num
+        _, _, _, pos, name, full_name, tab_num = _merge_employee_lookup(
+            search_key, pos, name, full_name, tab_num
+        )
 
         milk = 1 if row[4] else 0
         milk_issue = 1 if row[5] else 0
@@ -429,23 +449,9 @@ def _save_employees_rito(cur: sqlite3.Cursor, year: int, employees_rito: list) -
         service, section, brigade, pos, name, full_name, tab_num = [text(v).strip() for v in row[:7]]
 
         search_key = tab_num or name or full_name
-        if search_key:
-            info = lookup_private_employee(search_key)
-            if info:
-                if not service:
-                    service = info.get("service") or service
-                if not section:
-                    section = info.get("section") or section
-                if not brigade:
-                    brigade = info.get("brigade") or brigade
-                if not pos or pos.startswith("Должность №"):
-                    pos = info.get("pos") or pos
-                if not name or name.startswith("Работник №"):
-                    name = info.get("name") or name
-                if not full_name or full_name.startswith("СотрудникПолн №"):
-                    full_name = info.get("full_name") or full_name
-                if not tab_num or tab_num.isdigit():
-                    tab_num = info.get("tab_num") or tab_num
+        service, section, brigade, pos, name, full_name, tab_num = _merge_employee_lookup(
+            search_key, pos, name, full_name, tab_num, service, section, brigade
+        )
 
         if service or section or brigade or pos or name or full_name or tab_num:
             rito_rows.append((year, service, section, brigade, pos, name, full_name, tab_num))

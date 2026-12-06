@@ -646,6 +646,22 @@ function setCell(name, row, col, value){
     if (lookupTimer) clearTimeout(lookupTimer);
     lookupTimer = setTimeout(() => {
       const query = String(value).trim();
+      const localInfo = lookupLocalEmployee(query);
+      if (localInfo && localInfo.found) {
+        if (name === 'employees_rito') {
+          if (localInfo.service && !state[name][row][0]) state[name][row][0] = localInfo.service;
+          if (localInfo.section && !state[name][row][1]) state[name][row][1] = localInfo.section;
+          if (localInfo.brigade && !state[name][row][2]) state[name][row][2] = localInfo.brigade;
+        }
+        state[name][row][posCol] = localInfo.anon_pos || localInfo.pos;
+        state[name][row][nameCol] = localInfo.anon_name || localInfo.name;
+        state[name][row][fullCol] = localInfo.anon_full || localInfo.full_name;
+        state[name][row][tabCol] = localInfo.tab_num;
+        renderTable(name, state[name], true);
+        if (typeof window.applyCustomLabels === 'function') window.applyCustomLabels();
+        updateSaveButton();
+        return;
+      }
       fetch(`${API}/api/employee-lookup?id=${encodeURIComponent(query)}`)
         .then(res => res.json())
         .then(info => {
@@ -662,6 +678,7 @@ function setCell(name, row, col, value){
               if (info.full_name) state[name][row][fullCol] = info.full_name;
             }
             renderTable(name, state[name], true);
+            if (typeof window.applyCustomLabels === 'function') window.applyCustomLabels();
             updateSaveButton();
           }
         })
@@ -1374,8 +1391,62 @@ function handleEmpImportFile(event) {
   reader.readAsText(file, 'UTF-8');
 }
 
+function lookupLocalEmployee(query) {
+  const q = String(query || '').trim();
+  if (!q) return null;
+  let records = null;
+  try {
+    const raw = localStorage.getItem('rtps_employees_full_dict');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length) records = parsed;
+    }
+  } catch (e) {}
+  if (!records) return null;
+
+  const qLower = q.toLowerCase();
+  const qDigits = q.replace(/\D/g, '');
+  const qInt = qDigits ? parseInt(qDigits, 10) : null;
+
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i];
+    if (!rec) continue;
+    const rId = String(rec.id || '').trim();
+    const rTab = String(rec.tab || rec.tab_num || '').trim();
+    const rPos = String(rec.pos || '').trim();
+    const rShort = String(rec.shortFio || rec.fio || rec.name || '').trim();
+    const rFull = String(rec.fullFio || rec.full_name || rShort).trim();
+    const rIdDigits = rId.replace(/\D/g, '');
+    const rIdInt = rIdDigits ? parseInt(rIdDigits, 10) : null;
+
+    const match =
+      (rId && q.toUpperCase() === rId.toUpperCase()) ||
+      (rTab && (q === rTab || (qInt !== null && rTab.replace(/\D/g, '') === String(qInt)))) ||
+      (qInt !== null && rIdInt !== null && qInt === rIdInt) ||
+      (qLower.length >= 2 && (rShort.toLowerCase().includes(qLower) || rFull.toLowerCase().includes(qLower)));
+
+    if (match) {
+      return {
+        found: true,
+        tab_num: rId || rTab,
+        pos: rPos,
+        name: rShort || rFull,
+        full_name: rFull,
+        anon_pos: rIdInt !== null ? `Должность №${rIdInt}` : rPos,
+        anon_name: rIdInt !== null ? `Работник №${rIdInt}` : (rShort || rFull),
+        anon_full: rIdInt !== null ? `СотрудникПолн №${rIdInt}` : rFull,
+        service: String(rec.service || '').trim(),
+        section: String(rec.section || '').trim(),
+        brigade: String(rec.brigade || '').trim(),
+      };
+    }
+  }
+  return null;
+}
+
 function _parsePdnRowsToMap(rows) {
   const map = {};
+  const records = [];
   let loaded = 0;
   for (let i = 0; i < rows.length; i++) {
     const parts = rows[i];
@@ -1412,6 +1483,10 @@ function _parsePdnRowsToMap(rows) {
     if (fullFio && /^\d+$/.test(fullFio)) fullFio = (shortFio && !/^\d+$/.test(shortFio)) ? shortFio : '';
     if (!fullFio) continue;
 
+    const service = parts[5] != null ? String(parts[5]).trim() : '';
+    const section = parts[6] != null ? String(parts[6]).trim() : '';
+    const brigade = parts[7] != null ? String(parts[7]).trim() : '';
+
     const num = parseInt(id.replace('ID_', ''), 10);
     if (!isNaN(num)) {
       map['Работник №' + num] = shortFio || fullFio;
@@ -1419,10 +1494,24 @@ function _parsePdnRowsToMap(rows) {
       map['Сотрудник №' + num] = fullFio;
       if (pos) map['Должность №' + num] = pos;
       map[id] = tab || id;
+      records.push({
+        id: id,
+        pos: pos,
+        fio: shortFio || fullFio,
+        shortFio: shortFio || fullFio,
+        fullFio: fullFio,
+        name: shortFio || fullFio,
+        full_name: fullFio,
+        tab: tab || id,
+        tab_num: tab || id,
+        service: service,
+        section: section,
+        brigade: brigade,
+      });
       loaded++;
     }
   }
-  return { map, loaded };
+  return { map, records, loaded };
 }
 
 function _applyLocalPdnMap(result) {
@@ -1431,6 +1520,9 @@ function _applyLocalPdnMap(result) {
     return;
   }
   localStorage.setItem('rtps_emp_dict', JSON.stringify(result.map));
+  if (result.records && result.records.length) {
+    localStorage.setItem('rtps_employees_full_dict', JSON.stringify(result.records));
+  }
   renderAll();
   if (typeof window.applyCustomLabels === 'function') {
     window.applyCustomLabels();
