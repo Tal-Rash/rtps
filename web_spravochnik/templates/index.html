@@ -1112,11 +1112,19 @@ try {
  * ========================================================================== */
 
 function getEmpReplacementPairs() {
-  const raw = localStorage.getItem('rtps_emp_dict') || localStorage.getItem('rtps_employees_full_dict');
-  if (!raw) return [];
-  
+  // Читаем словарь замен, игнорируя пустой rtps_emp_dict чтобы работал fallback на rtps_employees_full_dict
   let map = null;
-  try { map = JSON.parse(raw); } catch (e) { return []; }
+  for (const key of ['rtps_emp_dict', 'rtps_employees_full_dict']) {
+    const raw = localStorage.getItem(key);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && (Array.isArray(parsed) ? parsed.length > 0 : Object.keys(parsed).length > 0)) {
+        map = parsed;
+        break;
+      }
+    } catch (e) {}
+  }
   if (!map) return [];
 
   const flatMap = {};

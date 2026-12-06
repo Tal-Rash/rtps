@@ -70,13 +70,113 @@
         }
     }
 
+    // Общий разбор одной строки таблицы (массив ячеек) в словарь замен
+    function processRow(parts, map) {
+        if (!parts || parts.length < 2) return false;
+        var id = parts[0] != null ? String(parts[0]).trim() : '';
+        var pos = parts[1] != null ? String(parts[1]).trim() : '';
+        var fullFio = '';
+        var shortFio = '';
+        var tab = '';
+
+        if (parts.length === 4) {
+            fullFio = parts[2] != null ? String(parts[2]).trim() : '';
+            shortFio = fullFio;
+            tab = parts[3] != null ? String(parts[3]).trim() : id;
+        } else if (parts.length >= 5) {
+            fullFio = parts[2] != null ? String(parts[2]).trim() : '';
+            var col3 = parts[3] != null ? String(parts[3]).trim() : '';
+            var col4 = parts[4] != null ? String(parts[4]).trim() : '';
+            if (col3 && /^\d+$/.test(col3) && !col4) {
+                shortFio = fullFio;
+                tab = col3;
+            } else {
+                shortFio = col3 || fullFio;
+                tab = col4 || col3 || id;
+            }
+        } else {
+            fullFio = parts[2] != null ? String(parts[2]).trim() : (parts[1] != null ? String(parts[1]).trim() : '');
+            shortFio = fullFio;
+            tab = parts[3] != null ? String(parts[3]).trim() : id;
+        }
+
+        if (shortFio && /^\d+$/.test(shortFio.trim())) {
+            shortFio = (fullFio && !/^\d+$/.test(fullFio.trim())) ? fullFio : '';
+        }
+        if (fullFio && /^\d+$/.test(fullFio.trim())) {
+            fullFio = (shortFio && !/^\d+$/.test(shortFio.trim())) ? shortFio : '';
+        }
+
+        if (id && fullFio && id.indexOf('Код') === -1 && id.indexOf('Табельный') === -1) {
+            var numStr = id.replace('ID_', '');
+            var num = parseInt(numStr, 10);
+
+            if (!isNaN(num)) {
+                map["Работник №" + num] = shortFio || fullFio;
+                map["СотрудникПолн №" + num] = fullFio;
+                map["Сотрудник №" + num] = fullFio;
+                if (pos) map["Должность №" + num] = pos;
+                map[id] = tab || id;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function loadXLSXLib(cb) {
+        if (window.XLSX) { cb(); return; }
+        var s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+        s.onload = cb;
+        s.onerror = function () { alert("Не удалось загрузить библиотеку Excel (SheetJS)."); };
+        document.head.appendChild(s);
+    }
+
+    function finishLoad(map, loaded, callback) {
+        if (loaded === 0) {
+            alert("Не найдено записей сотрудников в файле! Проверьте формат столбцов (ID_001, Должность, ФИО...).");
+            return;
+        }
+        localStorage.setItem(KEY, JSON.stringify(map));
+        alert("Новый файл загружен! Записей сотрудников: " + loaded);
+        if (typeof window.applyCustomLabels === 'function') {
+            window.applyCustomLabels();
+        }
+        callback(map);
+    }
+
     function loadFile(callback) {
         var inp = document.createElement('input');
         inp.type = 'file';
-        inp.accept = '.csv,.txt,.xlsx';
+        inp.accept = '.csv,.txt,.xlsx,.xls';
         inp.onchange = function (e) {
             var f = e.target.files[0];
             if (!f) return;
+
+            var nameLower = (f.name || '').toLowerCase();
+            if (nameLower.endsWith('.xlsx') || nameLower.endsWith('.xls')) {
+                loadXLSXLib(function () {
+                    var reader = new FileReader();
+                    reader.onload = function (evt) {
+                        try {
+                            var data = new Uint8Array(evt.target.result);
+                            var wb = XLSX.read(data, { type: 'array' });
+                            var ws = wb.Sheets[wb.SheetNames[0]];
+                            var rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
+                            var map = {};
+                            var loaded = 0;
+                            for (var i = 0; i < rows.length; i++) {
+                                if (processRow(rows[i], map)) loaded++;
+                            }
+                            finishLoad(map, loaded, callback);
+                        } catch (err) {
+                            alert("Ошибка чтения Excel файла: " + err.message);
+                        }
+                    };
+                    reader.readAsArrayBuffer(f);
+                });
+                return;
+            }
 
             var reader = new FileReader();
             reader.onload = function (evt) {
@@ -92,72 +192,12 @@
                     var parts = line.split(';');
                     if (parts.length < 2) parts = line.split(',');
 
-                    if (parts.length >= 2) {
-                        var id = parts[0] ? parts[0].trim() : '';
-                        var pos = parts[1] ? parts[1].trim() : '';
-                        var fullFio = '';
-                        var shortFio = '';
-                        var tab = '';
-
-                        // Корректное определение колонок в зависимости от формата (4 или 5 колонок)
-                        if (parts.length === 4) {
-                            // Формат: ID; Должность; ФИО; Табельный
-                            fullFio = parts[2] ? parts[2].trim() : '';
-                            shortFio = fullFio;
-                            tab = parts[3] ? parts[3].trim() : id;
-                        } else if (parts.length >= 5) {
-                            // Формат: ID; Должность; ФИО полное; ФИО краткое; Табельный
-                            fullFio = parts[2] ? parts[2].trim() : '';
-                            var col3 = parts[3] ? parts[3].trim() : '';
-                            var col4 = parts[4] ? parts[4].trim() : '';
-                            if (col3 && /^\d+$/.test(col3) && !col4) {
-                                shortFio = fullFio;
-                                tab = col3;
-                            } else {
-                                shortFio = col3 || fullFio;
-                                tab = col4 || col3 || id;
-                            }
-                        } else {
-                            fullFio = parts[2] ? parts[2].trim() : (parts[1] ? parts[1].trim() : '');
-                            shortFio = fullFio;
-                            tab = parts[3] ? parts[3].trim() : id;
-                        }
-
-                        // Защита: ФИО никогда не должно быть числовым табельным номером
-                        if (shortFio && /^\d+$/.test(shortFio.trim())) {
-                            shortFio = (fullFio && !/^\d+$/.test(fullFio.trim())) ? fullFio : '';
-                        }
-                        if (fullFio && /^\d+$/.test(fullFio.trim())) {
-                            fullFio = (shortFio && !/^\d+$/.test(shortFio.trim())) ? shortFio : '';
-                        }
-
-                        if (id && fullFio && id.indexOf('Код') === -1 && id.indexOf('Табельный') === -1) {
-                            var numStr = id.replace('ID_', '');
-                            var num = parseInt(numStr, 10);
-
-                            if (!isNaN(num)) {
-                                // "Работник №X" (столбец ФИО) -> Иванов И. И.
-                                map["Работник №" + num] = shortFio || fullFio;
-
-                                // "СотрудникПолн №X" и "Сотрудник №X" (столбец ФИО полное) -> Иванов Иван Иванович
-                                map["СотрудникПолн №" + num] = fullFio;
-                                map["Сотрудник №" + num] = fullFio;
-
-                                // "Должность №X" -> Слесарь по ремонту...
-                                if (pos) map["Должность №" + num] = pos;
-
-                                // "ID_00X" -> 4004236 (Табельный номер)
-                                map[id] = tab || id;
-                            }
-                            loaded++;
-                        }
+                    if (processRow(parts, map)) {
+                        loaded++;
                     }
                 }
 
-                localStorage.setItem(KEY, JSON.stringify(map));
-
-                alert("Новый файл загружен! Записей сотрудников: " + loaded);
-                callback(map);
+                finishLoad(map, loaded, callback);
             };
             reader.readAsText(f, 'UTF-8');
         };

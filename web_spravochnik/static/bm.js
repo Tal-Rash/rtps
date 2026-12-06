@@ -24,6 +24,7 @@
             var anonId = rec.id;
             var realPos = rec.pos;
             var realFio = rec.fio;
+            var realFullFio = rec.fullFio || rec.full_name || realFio;
             var realTab = rec.tab;
 
             var numStr = anonId.replace('ID_', '');
@@ -31,6 +32,8 @@
 
             if (!isNaN(num)) {
                 replacements.push({ from: "Работник №" + num, to: realFio });
+                replacements.push({ from: "СотрудникПолн №" + num, to: realFullFio });
+                replacements.push({ from: "Сотрудник №" + num, to: realFullFio });
                 replacements.push({ from: "Должность №" + num, to: realPos });
             }
 
@@ -38,6 +41,24 @@
             if (realTab && realTab !== anonId) {
                 replacements.push({ from: realTab, to: realFio });
             }
+        }
+
+        // Сортируем от длинных шаблонов к коротким, чтобы №10 не заменялся как №1 + 0
+        replacements.sort(function (a, b) {
+            return (b.from ? b.from.length : 0) - (a.from ? a.from.length : 0);
+        });
+
+        function applyToText(src) {
+            var res = src;
+            for (var r = 0; r < replacements.length; r++) {
+                var item = replacements[r];
+                if (!item.from || !item.to) continue;
+                if (res.indexOf(item.from) !== -1) {
+                    res = res.split(item.from).join(item.to);
+                    count++;
+                }
+            }
+            return res;
         }
 
         var walker = document.createTreeWalker(
@@ -51,20 +72,19 @@
         while ((node = walker.nextNode())) {
             var text = node.nodeValue;
             if (!text || !text.trim()) continue;
-
-            var newText = text;
-            for (var r = 0; r < replacements.length; r++) {
-                var item = replacements[r];
-                if (!item.from || !item.to) continue;
-                
-                if (newText.indexOf(item.from) !== -1) {
-                    newText = newText.split(item.from).join(item.to);
-                    count++;
-                }
-            }
-
+            var newText = applyToText(text);
             if (newText !== text) {
                 node.nodeValue = newText;
+            }
+        }
+
+        // Заменяем также значения в полях ввода и textarea (используются в таблицах Справочника)
+        var fields = document.querySelectorAll('input, select, option, textarea');
+        for (var j = 0; j < fields.length; j++) {
+            var el = fields[j];
+            if (el.value) {
+                var newVal = applyToText(el.value);
+                if (newVal !== el.value) el.value = newVal;
             }
         }
 
@@ -160,8 +180,16 @@
                             }
                         }
 
+                        if (!records.length) {
+                            alert("В файле не найдено записей сотрудников (проверьте наличие столбцов ID_001, Должность, ФИО).");
+                            return;
+                        }
+                        localStorage.removeItem('rtps_emp_dict');
                         localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
                         alert("Загружено сотрудников из Excel: " + records.length);
+                        if (typeof window.applyCustomLabels === 'function') {
+                            window.applyCustomLabels();
+                        }
                         callback(records);
                     } catch (err) {
                         alert("Ошибка обработки файла Excel: " + err.message);
