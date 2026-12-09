@@ -14,7 +14,9 @@ function handleHomeClick(event) {
     const mainUrl = (typeof window !== 'undefined' && window.APP_CONFIG && window.APP_CONFIG.MAIN_SITE_URL) 
         ? window.APP_CONFIG.MAIN_SITE_URL 
         : "http://yrtps.ru";
-    const targetUrl = mainUrl.endsWith('/') ? mainUrl : (mainUrl + '/');
+    const fallbackUrl = mainUrl.endsWith('/') ? mainUrl : (mainUrl + '/');
+    // Берём целевой адрес из ссылки (включая ?help=... для перехода в конкретный раздел помощи)
+    const targetUrl = (event && event.currentTarget && event.currentTarget.getAttribute('href')) || fallbackUrl;
 
     if (typeof checkUnsavedBeforeLeaveGlobal === 'function') {
         checkUnsavedBeforeLeaveGlobal(() => {
@@ -3015,30 +3017,99 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /**
+     * Обезличивает запись архива отпусков (ФИО и Таб. № -> Работник №N и ID_xxx) по локальному словарю ПДн и штатному списку.
+     */
+    function anonymizeArchiveEntry(nameVal, tabVal) {
+        const rawName = String(nameVal || '').trim();
+        const rawTab = String(tabVal || '').trim();
+
+        // Если уже указан системный ID_xxx — сразу приводим к формату Работник №N / ID_00N
+        if (/^id_\d+$/i.test(rawTab)) {
+            const num = parseInt(rawTab.replace(/\D/g, ''), 10);
+            if (!isNaN(num)) {
+                return { name: `Работник №${num}`, tab_num: `ID_${String(num).padStart(3, '0')}` };
+            }
+        }
+
+        // Собираем объединённый справочник из rtps_employees_full_dict и текущего штатного списка allData
+        const candidates = [];
+        try {
+            const rawFull = localStorage.getItem('rtps_employees_full_dict');
+            if (rawFull) {
+                const parsed = JSON.parse(rawFull);
+                if (Array.isArray(parsed)) {
+                    parsed.forEach(rec => {
+                        if (!rec) return;
+                        const sysId = String(rec.id || '').trim();
+                        if (!sysId) return;
+                        candidates.push({
+                            sysId,
+                            realTab: String(rec.tab || rec.tab_num || '').trim(),
+                            shortFio: String(rec.shortFio || rec.fio || rec.name || '').trim(),
+                            fullFio: String(rec.fullFio || rec.full_name || '').trim(),
+                        });
+                    });
+                }
+            }
+        } catch (e) {}
+
+        if (Array.isArray(allData)) {
+            allData.forEach(e => {
+                const priv = (typeof resolveEmployeePrivateData === 'function')
+                    ? resolveEmployeePrivateData(e.id, e.tab_num, e.name, e.full_name || e.name, e.position)
+                    : { name: e.name, full_name: e.full_name || e.name, tab_num: e.tab_num };
+                const sysId = String(e.tab_num || '').trim();
+                if (sysId) {
+                    candidates.push({
+                        sysId,
+                        realTab: String(priv.tab_num || '').trim(),
+                        shortFio: String(priv.name || e.name || '').trim(),
+                        fullFio: String(priv.full_name || e.full_name || '').trim(),
+                    });
+                }
+            });
+        }
+
+        let matched = null;
+        if (rawTab) {
+            matched = candidates.find(c => c.sysId.toUpperCase() === rawTab.toUpperCase() || (c.realTab && c.realTab === rawTab));
+        }
+        if (!matched && rawName) {
+            matched = candidates.find(c =>
+                (c.shortFio && isSamePersonFio(c.shortFio, rawName)) ||
+                (c.fullFio && isSamePersonFio(c.fullFio, rawName))
+            );
+        }
+
+        if (matched && /^id_\d+$/i.test(matched.sysId)) {
+            const num = parseInt(matched.sysId.replace(/\D/g, ''), 10);
+            if (!isNaN(num)) {
+                return { name: `Работник №${num}`, tab_num: `ID_${String(num).padStart(3, '0')}` };
+            }
+        }
+
+        return { name: rawName, tab_num: rawTab };
+    }
+
     if (saveArchiveBtn) {
         saveArchiveBtn.addEventListener('click', () => {
             syncArchiveDataFromDOM();
-            // Привязываем tab_num (ID_xxx) из штатного списка по совпадению ФИО, чтобы на сервере не создавались дубликаты
-            const resolvedEmps = allData.map(e => {
-                const priv = (typeof resolveEmployeePrivateData === 'function')
-                    ? resolveEmployeePrivateData(e.id, e.tab_num, e.name, e.full_name || e.name, e.position)
-                    : { name: e.name };
-                return { realName: priv.name || e.name || '', tab_num: e.tab_num || '' };
-            });
-            archiveData.forEach(r => {
-                if (r.name && !String(r.tab_num || '').startsWith('ID_')) {
-                    const match = resolvedEmps.find(x => isSamePersonFio(x.realName, r.name));
-                    if (match && match.tab_num) {
-                        r.tab_num = match.tab_num;
-                    }
-                }
+            // Обезличиваем ФИО и табельные номера перед отправкой на сервер, чтобы в БД не попадали открытые ПДн
+            const payloadToSave = archiveData.map(r => {
+                const anon = anonymizeArchiveEntry(r.name, r.tab_num);
+                return {
+                    ...r,
+                    name: anon.name,
+                    tab_num: anon.tab_num
+                };
             });
             saveArchiveBtn.textContent = 'Сохранение...';
 
             fetch(`${APP_PREFIX}/api/vacations/archive`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(archiveData)
+                body: JSON.stringify(payloadToSave)
             })
             .then(res => res.json())
             .then(() => {
@@ -3067,15 +3138,43 @@ document.addEventListener('DOMContentLoaded', () => {
             importArchiveFileInput.click();
         });
 
-        importArchiveFileInput.addEventListener('change', (e) => {
+        importArchiveFileInput.addEventListener('change', async (e) => {
             const file = e.target.files[0];
             if (!file) return;
 
             const modeChoice = confirm("Импорт записей из Excel:\n\n[Нажмите ОК] — Добавить новые записи к имеющемуся архиву\n[Нажмите Отмена] — Очистить архив и заменить файл всеми данными из Excel");
             const mode = modeChoice ? "append" : "replace";
 
+            let uploadFile = file;
+            // Обезличиваем Excel-файл в браузере перед отправкой на сервер, чтобы открытые ФИО не записывались в БД
+            if (typeof XLSX !== 'undefined') {
+                try {
+                    const buf = await file.arrayBuffer();
+                    const wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: false });
+                    const firstSheetName = wb.SheetNames[0];
+                    if (firstSheetName) {
+                        const ws = wb.Sheets[firstSheetName];
+                        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+                        for (let i = 1; i < rows.length; i++) {
+                            const row = rows[i];
+                            if (!Array.isArray(row) || row.length < 2) continue;
+                            const anon = anonymizeArchiveEntry(row[1], row[2]);
+                            row[1] = anon.name;
+                            row[2] = anon.tab_num;
+                        }
+                        const newWs = XLSX.utils.aoa_to_sheet(rows);
+                        const newWb = XLSX.utils.book_new();
+                        XLSX.utils.book_append_sheet(newWb, newWs, firstSheetName);
+                        const outBuf = XLSX.write(newWb, { bookType: 'xlsx', type: 'array' });
+                        uploadFile = new Blob([outBuf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                    }
+                } catch (err) {
+                    console.warn('Не удалось предварительно обезличить Excel в браузере:', err);
+                }
+            }
+
             const formData = new FormData();
-            formData.append('file', file);
+            formData.append('file', uploadFile, file.name);
 
             importArchiveBtn.textContent = 'Импорт...';
             fetch(`${APP_PREFIX}/api/vacations/archive/import?mode=${mode}`, {

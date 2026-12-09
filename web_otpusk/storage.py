@@ -950,6 +950,28 @@ def load_archive(year: int | None = None) -> list[dict]:
         return [dict(r) for r in rows]
 
 
+def _normalize_archive_person(name_val: str, tab_val: str) -> tuple[str, str]:
+    """Нормализует ФИО и табельный номер для архива: при наличии ID_xxx переводит в обезличенный вид Работник №N."""
+    name_s = str(name_val or "").strip()
+    tab_s = str(tab_val or "").strip()
+    num_part = None
+
+    if tab_s.upper().startswith("ID_"):
+        digits = "".join(ch for ch in tab_s if ch.isdigit())
+        if digits:
+            num_part = int(digits)
+    elif name_s.upper().startswith("ID_") or "№" in name_s:
+        lower_n = name_s.lower()
+        if lower_n.startswith("id_") or any(p in lower_n for p in ("работник", "сотрудник")):
+            digits = "".join(ch for ch in name_s if ch.isdigit())
+            if digits:
+                num_part = int(digits)
+
+    if num_part is not None:
+        return f"Работник №{num_part}", f"ID_{num_part:03d}"
+    return name_s, tab_s
+
+
 def save_archive(rows: list) -> dict:
     """Сохранение отредактированного архива отпусков."""
     with DB_LOCK, conn_ctx() as conn:
@@ -957,6 +979,7 @@ def save_archive(rows: list) -> dict:
             cur = conn.cursor()
             cur.execute("DELETE FROM vacations_archive")
             for r in rows:
+                norm_name, norm_tab = _normalize_archive_person(r.get("name", ""), r.get("tab_num", ""))
                 cur.execute(
                     """
                     INSERT INTO vacations_archive (y, tab_num, name, start_date, end_date, days, note)
@@ -964,8 +987,8 @@ def save_archive(rows: list) -> dict:
                     """,
                     (
                         r.get("y", 2025),
-                        r.get("tab_num", ""),
-                        r.get("name", ""),
+                        norm_tab,
+                        norm_name,
                         r.get("start_date", ""),
                         r.get("end_date", ""),
                         r.get("days", 0),
@@ -1016,6 +1039,7 @@ def import_archive_file(contents: bytes, mode: str = "append") -> dict:
 
         name_val = val(1, "")
         tab_val = val(2, "")
+        name_val, tab_val = _normalize_archive_person(name_val, tab_val)
         days_val = int_val(5, 0)
         note_val = val(6, "")
 
