@@ -22,6 +22,7 @@
                     <h1>График отпусков</h1>
                 </div>
                 <div class="actions">
+                    <a class="home-link" href="{{MAIN_SITE_URL}}/?help=otpusk" onclick="return handleHomeClick(event)" title="Помощь по модулю График отпусков" aria-label="Помощь">?</a>
                     <a class="home-link" href="{{MAIN_SITE_URL}}/" onclick="return handleHomeClick(event)">На главную</a>
                     {% if CAN_EDIT == "true" %}
                     <button id="undoBtn" type="button" title="Отменить последнее действие (Ctrl+Z)" disabled>↺</button>

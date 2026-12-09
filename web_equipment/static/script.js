@@ -1157,7 +1157,8 @@ let targetNavUrl = "";
 function requestHomeClick(event) {
   if (!hasUnsavedChanges) return true;
   event.preventDefault();
-  targetNavUrl = `${window.APP_CONFIG.MAIN_SITE_URL}/`;
+  // Сохраняем адрес ссылки (включая ?help=... для перехода в раздел помощи)
+  targetNavUrl = (event && event.currentTarget && event.currentTarget.getAttribute("href")) || `${window.APP_CONFIG.MAIN_SITE_URL}/`;
   const modal = document.getElementById("unsavedChangesModal");
   if (modal) modal.style.display = "flex";
   return false;

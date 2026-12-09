@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="ru">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,6 +16,7 @@
     };
   </script>
 </head>
+
 <body>
   <div class="shell">
     <div class="topbar">
@@ -24,15 +26,19 @@
           <h1>Обучение</h1>
         </div>
         <div class="controls">
+          <a class="home-link" href="{{MAIN_SITE_URL}}/?help=edu" onclick="return handleHomeClick(event)" title="Помощь по модулю Обучение" aria-label="Помощь">?</a>
           <a class="home-link" href="{{MAIN_SITE_URL}}/" onclick="return handleHomeClick(event)">На главную</a>
           <div class="toolbar">
-            <label class="toggle-dismissed-label" id="toggleDismissedWrapper" title="Показать или скрыть уволенных сотрудников">
+            <label class="toggle-dismissed-label" id="toggleDismissedWrapper"
+              title="Показать или скрыть уволенных сотрудников">
               <input type="checkbox" id="chkShowDismissed" onchange="toggleDismissed(this.checked)">
               <span id="toggleDismissedText">Показывать уволенных</span>
             </label>
             <button class="btn btn-outline" onclick="openSettingsModal()" id="btnSettings">Настройка колонок</button>
-            <button id="cancelBtn" class="btn btn-outline" title="Отмена (Ctrl+Z)" aria-label="Отмена" onclick="cancelChanges()" disabled>↺</button>
-            <button id="restoreBtn" class="btn btn-outline" title="Вернуть (Ctrl+Y)" aria-label="Вернуть" onclick="restoreChanges()" disabled>↻</button>
+            <button id="cancelBtn" class="btn btn-outline" title="Отмена (Ctrl+Z)" aria-label="Отмена"
+              onclick="cancelChanges()" disabled>↺</button>
+            <button id="restoreBtn" class="btn btn-outline" title="Вернуть (Ctrl+Y)" aria-label="Вернуть"
+              onclick="restoreChanges()" disabled>↻</button>
             <button id="saveBtn" class="btn" onclick="forceSave()">Сохранить</button>
             <button class="btn btn-outline" onclick="reloadEduState()">Обновить</button>
           </div>
@@ -49,7 +55,7 @@
         <button class="nav-tab" id="btnModeCerts" onclick="setMode('certs')">№ удостоверений</button>
       </div>
     </div>
-    
+
     <div class="main-area" id="mainArea">
       <div class="table-frame">
         <div class="table-wrap">
@@ -74,7 +80,8 @@
         <button class="modal-close" onclick="closeSettingsModal()">×</button>
       </div>
       <div class="modal-body">
-        <p class="text-muted">Задайте список обучающих курсов и их периодичность (в месяцах). Вы можете перетаскивать строки для изменения порядка.</p>
+        <p class="text-muted">Задайте список обучающих курсов и их периодичность (в месяцах). Вы можете перетаскивать
+          строки для изменения порядка.</p>
         <table class="settings-table">
           <thead>
             <tr>
@@ -128,18 +135,26 @@
   </div>
 
   <!-- Модальное окно подтверждения при несохранённых изменениях -->
-  <div id="unsavedChangesModal" class="modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(16,32,51,0.48); z-index:99999; align-items:center; justify-content:center; backdrop-filter:blur(4px);">
-    <div style="background:#ffffff; border-radius:16px; padding:24px 28px; max-width:440px; width:90%; box-shadow:0 16px 40px rgba(16,32,51,0.2); text-align:center; font-family:inherit; border:1px solid #d9e2ef;">
+  <div id="unsavedChangesModal" class="modal-overlay"
+    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(16,32,51,0.48); z-index:99999; align-items:center; justify-content:center; backdrop-filter:blur(4px);">
+    <div
+      style="background:#ffffff; border-radius:16px; padding:24px 28px; max-width:440px; width:90%; box-shadow:0 16px 40px rgba(16,32,51,0.2); text-align:center; font-family:inherit; border:1px solid #d9e2ef;">
       <h3 style="margin:0 0 10px; font-size:18px; color:#102033; font-weight:700;">Несохранённые изменения</h3>
-      <p id="unsavedChangesMessage" style="margin:0 0 20px; font-size:14px; color:#475569; line-height:1.45;">Есть несохранённые изменения. Сохранить их перед переходом?</p>
+      <p id="unsavedChangesMessage" style="margin:0 0 20px; font-size:14px; color:#475569; line-height:1.45;">Есть
+        несохранённые изменения. Сохранить их перед переходом?</p>
       <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-        <button id="unsavedSaveBtn" type="button" class="primary" style="padding:9px 18px; border-radius:8px; font-weight:600; cursor:pointer;">Сохранить</button>
-        <button id="unsavedDiscardBtn" type="button" style="padding:9px 18px; border-radius:8px; font-weight:600; cursor:pointer; background:#ffffff; border:1px solid #cbd5e1; color:#334155;">Не сохранять</button>
-        <button id="unsavedCancelBtn" type="button" style="padding:9px 18px; border-radius:8px; font-weight:600; cursor:pointer; background:#ffffff; border:1px solid #cbd5e1; color:#64748b;">Отмена</button>
+        <button id="unsavedSaveBtn" type="button" class="primary"
+          style="padding:9px 18px; border-radius:8px; font-weight:600; cursor:pointer;">Сохранить</button>
+        <button id="unsavedDiscardBtn" type="button"
+          style="padding:9px 18px; border-radius:8px; font-weight:600; cursor:pointer; background:#ffffff; border:1px solid #cbd5e1; color:#334155;">Не
+          сохранять</button>
+        <button id="unsavedCancelBtn" type="button"
+          style="padding:9px 18px; border-radius:8px; font-weight:600; cursor:pointer; background:#ffffff; border:1px solid #cbd5e1; color:#64748b;">Отмена</button>
       </div>
     </div>
   </div>
 
   <script src="{{APP_PREFIX}}/static/script.js?v={{APP_VERSION}}"></script>
 </body>
+
 </html>

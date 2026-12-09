@@ -1219,9 +1219,11 @@ function checkUnsavedBeforeLeave(action, message) {
 function handleHomeClick(event) {
   if (event) event.preventDefault();
   const mainUrl = (window.APP_CONFIG && window.APP_CONFIG.MAIN_SITE_URL) ? window.APP_CONFIG.MAIN_SITE_URL : "http://yrtps.ru";
+  // Берём целевой адрес из ссылки (включая ?help=... для перехода в конкретный раздел помощи)
+  const targetUrl = (event && event.currentTarget && event.currentTarget.getAttribute('href')) || (mainUrl + "/");
   checkUnsavedBeforeLeave(() => {
     resetSaveBtn();
-    window.location.href = mainUrl + "/";
+    window.location.href = targetUrl;
   }, 'Есть несохранённые изменения. Сохранить их перед переходом на главную страницу?');
   return false;
 }

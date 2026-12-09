@@ -3284,7 +3284,9 @@ async function loadYearFromInput(){
 }
 function requestHomeClick(event){
   if (event) event.preventDefault();
-  return promptLeave('Есть несохранённые изменения. Сохранить перед переходом на главную?', () => { location.href = '/'; });
+  // Берём целевой адрес из ссылки (включая ?help=... для перехода в конкретный раздел помощи)
+  const targetUrl = (event && event.currentTarget && event.currentTarget.getAttribute('href')) || '/';
+  return promptLeave('Есть несохранённые изменения. Сохранить перед переходом на главную?', () => { location.href = targetUrl; });
 }
 function cancelChanges(){
   if (!CAN_EDIT || !savedMonthsState) return;

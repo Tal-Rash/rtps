@@ -1837,6 +1837,23 @@
         closeHelpModal();
       }
     });
+
+    // Автоматическое открытие нужного раздела помощи при переходе по ?help=<section>
+    (function openHelpFromQuery() {
+      const params = new URLSearchParams(window.location.search);
+      const helpSec = params.get('help');
+      if (!helpSec) return;
+      const targetBtn = document.querySelector(`#helpSidebar .help-nav-btn[data-help-sec="${helpSec}"]`);
+      if (targetBtn) {
+        openHelpModal(helpSec);
+        if (window.history && typeof window.history.replaceState === 'function') {
+          params.delete('help');
+          const qs = params.toString();
+          const cleanUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+          window.history.replaceState({}, '', cleanUrl);
+        }
+      }
+    })();
   </script>
 </body>
 
