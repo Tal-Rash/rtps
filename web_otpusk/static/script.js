@@ -3832,16 +3832,6 @@ function getEmpReplacementPairs() {
   return pairs;
 }
 
-// Автоматический сброс устаревшего кэша, если в словаре отсутствует новый табельный номер 4611140
-try {
-  const kFull = 'rtps_employees_full_dict';
-  const rf = localStorage.getItem(kFull);
-  if (rf && rf.indexOf('4604571') !== -1 && rf.indexOf('4611140') === -1) {
-    localStorage.removeItem(kFull);
-    localStorage.removeItem('rtps_emp_dict');
-  }
-} catch (e) {}
-
 /**
  * Перехватывает скачивание файла Excel, подставляет реальные данные работников и отдает файл пользователю.
  * Использует гибрид JSZip (100% сохранение форматирования openpyxl) и SheetJS.
