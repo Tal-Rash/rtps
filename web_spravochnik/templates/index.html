@@ -299,6 +299,21 @@
       background: #c2d7fe !important;
       color: #102033;
     }
+    /* Индикатор сортировки в заголовках столбцов таблиц сотрудников */
+    table.employees-table th.emp-col-th .sort-ind {
+      display: inline-block;
+      margin-left: 4px;
+      font-size: 10px;
+      color: var(--accent);
+      vertical-align: middle;
+    }
+    table.employees-table th.emp-col-th .sort-ind.inactive {
+      color: #94a3b8;
+      opacity: 0.45;
+    }
+    table.employees-table th.emp-col-th:hover .sort-ind.inactive {
+      opacity: 0.9;
+    }
     /* Всплывающее уведомление о копировании */
     .copy-toast {
       position: fixed;
@@ -580,9 +595,16 @@ function renderTable(name, rows, editableRows){
         </colgroup>`
     : '';
 
+  const sortInfo = isEmpTab(name) ? empSortState[name] : null;
   const theadHtml = isEmpTab(name)
     ? `<thead><tr><th class="emp-corner-th" style="width:42px" onclick="selectEmpAll()" title="Выделить всю таблицу (Ctrl+A)">№</th>` +
-      headers[name].map((h, c) => `<th class="emp-col-th" data-col="${c}" title="Выделить столбец (клик или протягивание)">${h}</th>`).join('') +
+      headers[name].map((h, c) => {
+        const isSorted = sortInfo && sortInfo.col === c && sortInfo.dir;
+        const ind = isSorted
+          ? `<span class="sort-ind">${sortInfo.dir === 'asc' ? '▲' : '▼'}</span>`
+          : `<span class="sort-ind inactive">⇅</span>`;
+        return `<th class="emp-col-th" data-col="${c}" title="Клик — сортировка; протягивание — выделить столбцы">${h}${ind}</th>`;
+      }).join('') +
       `</tr></thead>`
     : `<thead><tr><th style="width:42px">№</th>` + headers[name].map(h => `<th>${h}</th>`).join('') + `</tr></thead>`;
 
@@ -592,6 +614,7 @@ function renderTable(name, rows, editableRows){
   if (name === 'employees_rito') {
     refreshRitoSectionFilterOptions();
   }
+  const renderEntries = [];
   rows.forEach((row, r) => {
     const isDismissed = isEmpTab(name) && isEmpRowDismissed(name, row);
     if (!showDismissedEmp && isDismissed) return;
@@ -599,6 +622,33 @@ function renderTable(name, rows, editableRows){
       totalRitoEligible++;
       if (!_rowMatchesRitoFilters(row)) return;
     }
+    renderEntries.push({ row, r, isDismissed });
+  });
+
+  // Сортировка отображаемых строк без изменения исходного порядка в state
+  if (sortInfo && sortInfo.col >= 0 && sortInfo.dir) {
+    const dirMul = sortInfo.dir === 'asc' ? 1 : -1;
+    const sc = sortInfo.col;
+    const sortCtx = _buildEmpSortContext();
+    renderEntries.sort((a, b) => {
+      const va = _resolveEmpSortValue(name, a.row, sc, sortCtx);
+      const vb = _resolveEmpSortValue(name, b.row, sc, sortCtx);
+      const emptyA = va === '' || va === null || va === undefined;
+      const emptyB = vb === '' || vb === null || vb === undefined;
+      if (emptyA && emptyB) return a.r - b.r;
+      if (emptyA) return 1;
+      if (emptyB) return -1;
+      let cmp = 0;
+      if (typeof va === 'number' && typeof vb === 'number') {
+        cmp = va - vb;
+      } else {
+        cmp = String(va).localeCompare(String(vb), 'ru', { numeric: true, sensitivity: 'base' });
+      }
+      return cmp !== 0 ? cmp * dirMul : (a.r - b.r);
+    });
+  }
+
+  renderEntries.forEach(({ row, r, isDismissed }) => {
     visibleNum++;
     const isDeleted = name === 'inventory' && Number(row[8] || 0) > 0;
     const isDraggable = (name === 'inventory' || isEmpTab(name)) && CAN_EDIT;
@@ -1159,6 +1209,76 @@ function toggleDismissedEmployees() {
   renderTable(tabName, state[tabName], true);
   if (typeof window.applyCustomLabels === 'function') window.applyCustomLabels();
   updateDismissedButton();
+}
+
+// Состояние сортировки таблиц сотрудников по клику на заголовок столбца
+const empSortState = {
+  employees: { col: -1, dir: '' },
+  employees_rito: { col: -1, dir: '' },
+};
+
+// Подготавливает словарь ПДн один раз перед сортировкой таблицы
+function _buildEmpSortContext() {
+  let dictMap = null;
+  try {
+    const raw = localStorage.getItem('rtps_emp_dict');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) dictMap = parsed;
+    }
+  } catch (e) {}
+  return { dictMap };
+}
+
+// Возвращает отображаемое (с учётом ПДн) значение ячейки для корректной сортировки
+function _resolveEmpSortValue(tabName, row, col, ctx) {
+  const raw = row?.[col];
+  if (tabName === 'employees' && (col === 4 || col === 5)) {
+    return raw ? 1 : 0;
+  }
+  if (tabName === 'employees' && col === 8) {
+    if (raw === '' || raw === null || raw === undefined) return 28;
+    const n = Number(raw);
+    return Number.isNaN(n) ? 28 : n;
+  }
+  let s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (ctx && ctx.dictMap && ctx.dictMap[s]) {
+    s = String(ctx.dictMap[s]).trim();
+  } else {
+    const tabCol = (tabName === 'employees_rito') ? 6 : 3;
+    const posCol = (tabName === 'employees_rito') ? 3 : 0;
+    const nameCol = (tabName === 'employees_rito') ? 4 : 1;
+    const fullCol = (tabName === 'employees_rito') ? 5 : 2;
+    const tabRaw = String(row?.[tabCol] ?? '').trim();
+    if (tabRaw && (col === posCol || col === nameCol || col === fullCol || col === tabCol) && typeof _findLocalFullRecord === 'function') {
+      const rec = _findLocalFullRecord(tabRaw);
+      if (rec) {
+        if (col === posCol && rec.pos) s = String(rec.pos).trim();
+        else if (col === nameCol && (rec.shortFio || rec.fio || rec.name)) s = String(rec.shortFio || rec.fio || rec.name).trim();
+        else if (col === fullCol && (rec.fullFio || rec.full_name)) s = String(rec.fullFio || rec.full_name).trim();
+        else if (col === tabCol && (rec.tab || rec.tab_num)) s = String(rec.tab || rec.tab_num).trim();
+      }
+    }
+  }
+  return s;
+}
+
+// Переключает направление сортировки столбца: по возрастанию -> по убыванию -> сброс
+function toggleEmpSort(tabName, col) {
+  if (!empSortState[tabName]) return;
+  const st = empSortState[tabName];
+  if (st.col !== col) {
+    st.col = col;
+    st.dir = 'asc';
+  } else if (st.dir === 'asc') {
+    st.dir = 'desc';
+  } else {
+    st.col = -1;
+    st.dir = '';
+  }
+  clearEmpSelection();
+  renderTable(tabName, state[tabName] || [], true);
 }
 
 // Состояние фильтров вкладки "Сотрудники РиТО" (участок и поиск по ФИО)
@@ -2611,6 +2731,7 @@ function handleEmpMouseDown(e) {
       empSelectionAnchor = { row: 0, col: c, type: 'col' };
       empIsMouseDown = true;
       empColDragging = true;
+      empColDraggedMulti = false;
       setEmpSelection({ row: 0, col: c }, { row: maxRow, col: c }, 'col');
     }
     e.preventDefault();
@@ -2670,6 +2791,7 @@ function handleEmpMouseOver(e) {
     const colTh = e.target.closest('th.emp-col-th');
     if (colTh && empSelectionAnchor) {
       const c = Number(colTh.dataset.col);
+      if (c !== empSelectionAnchor.col) empColDraggedMulti = true;
       const maxRow = (state?.[tabName]?.length || 1) - 1;
       setEmpSelection({ row: 0, col: empSelectionAnchor.col }, { row: maxRow, col: c }, 'col');
     }
@@ -2705,12 +2827,22 @@ function handleEmpMouseOver(e) {
 }
 
 // Инициализация обработчиков событий для таблиц сотрудников (основной и РиТО)
+let empColDraggedMulti = false;
 function initEmpTableSelection() {
   ['employees', 'employees_rito'].forEach(panelId => {
     const empPanel = document.getElementById(panelId);
     if (empPanel) {
       empPanel.addEventListener('mousedown', handleEmpMouseDown);
       empPanel.addEventListener('mouseover', handleEmpMouseOver);
+      // Сортировка по клику на заголовок столбца (если не было протягивания по нескольким столбцам)
+      empPanel.addEventListener('click', (e) => {
+        const colTh = e.target.closest('th.emp-col-th');
+        if (!colTh || e.shiftKey || empColDraggedMulti) return;
+        const c = Number(colTh.dataset.col);
+        if (!Number.isNaN(c)) {
+          toggleEmpSort(panelId, c);
+        }
+      });
     }
   });
 
