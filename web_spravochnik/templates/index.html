@@ -134,6 +134,56 @@
       gap: 8px;
       flex-wrap: wrap;
     }
+    /* Панель фильтрации и поиска для вкладки "Сотрудники РиТО" */
+    .rito-filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .rito-filter-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .rito-filter-bar select,
+    .rito-filter-bar input[type="search"] {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      padding: 7px 10px;
+      font: inherit;
+      font-size: 13px;
+      color: var(--text);
+      outline: none;
+    }
+    .rito-filter-bar select {
+      min-width: 240px;
+      max-width: 380px;
+    }
+    .rito-filter-bar input[type="search"] {
+      width: 240px;
+    }
+    .rito-filter-bar select:focus,
+    .rito-filter-bar input[type="search"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(39, 110, 241, 0.12);
+    }
+    .rito-filter-count {
+      margin-left: auto;
+      font-size: 12.5px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
     button:disabled {
       opacity: 0.55;
       cursor: not-allowed;
@@ -330,6 +380,19 @@
       </div>
     </div>
   </div>
+  <!-- Панель фильтрации по участку и поиска по ФИО для вкладки "Сотрудники РиТО" -->
+  <div id="ritoFilterBar" class="rito-filter-bar" style="display:none;">
+    <label>Участок
+      <select id="ritoSectionFilter" onchange="onRitoFilterChange()">
+        <option value="">Все участки</option>
+      </select>
+    </label>
+    <label>Поиск по ФИО
+      <input id="ritoFioSearch" type="search" placeholder="Введите фамилию или имя..." oninput="onRitoFilterChange()" autocomplete="off">
+    </label>
+    <button id="ritoFilterResetBtn" type="button" onclick="resetRitoFilters()" style="display:none;">Сбросить</button>
+    <span id="ritoFilterCount" class="rito-filter-count"></span>
+  </div>
   <div id="norms" class="panel active"></div>
   <div id="employees" class="panel"></div>
   <div id="employees_rito" class="panel"></div>
@@ -525,9 +588,17 @@ function renderTable(name, rows, editableRows){
 
   let html = '<div class="table-shell"><table' + (tableClass || employeesTableClass) + '>' + colGroup + theadHtml + '<tbody>';
   let visibleNum = 0;
+  let totalRitoEligible = 0;
+  if (name === 'employees_rito') {
+    refreshRitoSectionFilterOptions();
+  }
   rows.forEach((row, r) => {
     const isDismissed = isEmpTab(name) && isEmpRowDismissed(name, row);
     if (!showDismissedEmp && isDismissed) return;
+    if (name === 'employees_rito') {
+      totalRitoEligible++;
+      if (!_rowMatchesRitoFilters(row)) return;
+    }
     visibleNum++;
     const isDeleted = name === 'inventory' && Number(row[8] || 0) > 0;
     const isDraggable = (name === 'inventory' || isEmpTab(name)) && CAN_EDIT;
@@ -583,8 +654,14 @@ function renderTable(name, rows, editableRows){
     });
     html += '</tr>';
   });
+  if (name === 'employees_rito' && visibleNum === 0 && totalRitoEligible > 0) {
+    html += `<tr><td colspan="${headers[name].length + 1}" style="padding:18px; color:var(--muted); text-align:center;">По заданному фильтру сотрудники не найдены</td></tr>`;
+  }
   html += '</tbody></table></div>';
   panel.innerHTML = html;
+  if (name === 'employees_rito') {
+    updateRitoFilterUi(visibleNum, totalRitoEligible);
+  }
   if (isEmpTab(name)) {
     resizeEmployeeTable(panel);
     applyEmpSelectionClasses();
@@ -1084,10 +1161,134 @@ function toggleDismissedEmployees() {
   updateDismissedButton();
 }
 
+// Состояние фильтров вкладки "Сотрудники РиТО" (участок и поиск по ФИО)
+let ritoSectionFilter = '';
+let ritoFioFilter = '';
+
+function _normRitoSearchText(value) {
+  return String(value ?? '').trim().toLowerCase().replace(/ё/g, 'е');
+}
+
+// Собирает строку для поиска по ФИО (учитывает и сырые значения, и расшифрованные ПДн из localStorage)
+function _getRitoRowSearchableFio(row) {
+  const parts = [row?.[4], row?.[5], row?.[6]].map(v => String(v ?? '').trim()).filter(Boolean);
+  const tabRaw = String(row?.[6] ?? '').trim();
+  if (tabRaw && typeof _findLocalFullRecord === 'function') {
+    const rec = _findLocalFullRecord(tabRaw);
+    if (rec) {
+      [rec.shortFio, rec.fio, rec.name, rec.fullFio, rec.full_name, rec.tab, rec.tab_num].forEach(v => {
+        const s = String(v ?? '').trim();
+        if (s) parts.push(s);
+      });
+    }
+  }
+  try {
+    const rawMap = localStorage.getItem('rtps_emp_dict');
+    if (rawMap) {
+      const map = JSON.parse(rawMap);
+      if (map && typeof map === 'object' && !Array.isArray(map)) {
+        [row?.[4], row?.[5], row?.[6]].forEach(k => {
+          const ks = String(k ?? '').trim();
+          if (ks && map[ks]) parts.push(String(map[ks]));
+        });
+      }
+    }
+  } catch (e) {}
+  return parts.join(' ');
+}
+
+function _rowMatchesRitoFilters(row) {
+  if (ritoSectionFilter) {
+    const sec = String(row?.[1] ?? '').trim();
+    if (ritoSectionFilter === '__EMPTY__') {
+      if (sec !== '') return false;
+    } else if (sec !== ritoSectionFilter) {
+      return false;
+    }
+  }
+  if (ritoFioFilter) {
+    const q = _normRitoSearchText(ritoFioFilter);
+    if (q) {
+      const hay = _normRitoSearchText(_getRitoRowSearchableFio(row));
+      if (!hay.includes(q)) return false;
+    }
+  }
+  return true;
+}
+
+// Заполняет выпадающий список участков из текущих строк "Сотрудники РиТО"
+function refreshRitoSectionFilterOptions() {
+  const sel = document.getElementById('ritoSectionFilter');
+  if (!sel) return;
+  const rows = Array.isArray(state?.employees_rito) ? state.employees_rito : [];
+  const sectionsSet = new Set();
+  let hasEmpty = false;
+  rows.forEach(r => {
+    const isDismissed = isEmpRowDismissed('employees_rito', r);
+    if (!showDismissedEmp && isDismissed) return;
+    const sec = String(r?.[1] ?? '').trim();
+    if (sec) sectionsSet.add(sec);
+    else hasEmpty = true;
+  });
+  const sorted = Array.from(sectionsSet).sort((a, b) => a.localeCompare(b, 'ru'));
+  let html = '<option value="">Все участки</option>';
+  sorted.forEach(sec => {
+    html += `<option value="${escapeHtml(sec)}">${escapeHtml(sec)}</option>`;
+  });
+  if (hasEmpty) {
+    html += '<option value="__EMPTY__">(без участка)</option>';
+  }
+  sel.innerHTML = html;
+  if (ritoSectionFilter && (ritoSectionFilter === '__EMPTY__' ? hasEmpty : sectionsSet.has(ritoSectionFilter))) {
+    sel.value = ritoSectionFilter;
+  } else {
+    ritoSectionFilter = '';
+    sel.value = '';
+  }
+}
+
+function updateRitoFilterUi(visibleCount, totalCount) {
+  const countEl = document.getElementById('ritoFilterCount');
+  const resetBtn = document.getElementById('ritoFilterResetBtn');
+  const hasFilter = Boolean(ritoSectionFilter || String(ritoFioFilter || '').trim());
+  if (resetBtn) resetBtn.style.display = hasFilter ? '' : 'none';
+  if (countEl) {
+    countEl.textContent = hasFilter
+      ? `Показано: ${visibleCount} из ${totalCount}`
+      : `Всего сотрудников: ${totalCount}`;
+  }
+}
+
+function onRitoFilterChange() {
+  const sel = document.getElementById('ritoSectionFilter');
+  const inp = document.getElementById('ritoFioSearch');
+  ritoSectionFilter = sel ? sel.value : '';
+  ritoFioFilter = inp ? inp.value : '';
+  selected.employees_rito = -1;
+  clearEmpSelection();
+  renderTable('employees_rito', state.employees_rito || [], true);
+}
+
+function resetRitoFilters() {
+  ritoSectionFilter = '';
+  ritoFioFilter = '';
+  const sel = document.getElementById('ritoSectionFilter');
+  const inp = document.getElementById('ritoFioSearch');
+  if (sel) sel.value = '';
+  if (inp) inp.value = '';
+  selected.employees_rito = -1;
+  clearEmpSelection();
+  renderTable('employees_rito', state.employees_rito || [], true);
+}
+
 // Управление отображением кнопок действий в шапке в зависимости от выбранной вкладки
 function updateTopActions(activeTab){
   const empGroup = document.getElementById('employeesTopActions');
   const invGroup = document.getElementById('inventoryTopActions');
+  const ritoBar = document.getElementById('ritoFilterBar');
+  if (ritoBar) {
+    ritoBar.style.display = (activeTab === 'employees_rito') ? 'flex' : 'none';
+  }
   if (empGroup) {
     empGroup.style.display = isEmpTab(activeTab) ? 'flex' : 'none';
     const empAddBtn = document.getElementById('empAddBtn');
