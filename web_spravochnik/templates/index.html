@@ -627,11 +627,18 @@ function renderTable(name, rows, editableRows){
   });
 
   // Сортировка отображаемых строк без изменения исходного порядка в state
-  if (sortInfo && sortInfo.col >= 0 && sortInfo.dir) {
-    const dirMul = sortInfo.dir === 'asc' ? 1 : -1;
-    const sc = sortInfo.col;
-    const sortCtx = _buildEmpSortContext();
+  // На вкладке «Сотрудники РиТО» при включённом показе уволенных поднимаем их в начало списка
+  const pinRitoDismissedFirst = (name === 'employees_rito' && showDismissedEmp);
+  if ((sortInfo && sortInfo.col >= 0 && sortInfo.dir) || pinRitoDismissedFirst) {
+    const hasColSort = Boolean(sortInfo && sortInfo.col >= 0 && sortInfo.dir);
+    const dirMul = hasColSort && sortInfo.dir === 'asc' ? 1 : -1;
+    const sc = hasColSort ? sortInfo.col : -1;
+    const sortCtx = hasColSort ? _buildEmpSortContext() : null;
     renderEntries.sort((a, b) => {
+      if (pinRitoDismissedFirst && a.isDismissed !== b.isDismissed) {
+        return a.isDismissed ? -1 : 1;
+      }
+      if (!hasColSort) return a.r - b.r;
       const va = _resolveEmpSortValue(name, a.row, sc, sortCtx);
       const vb = _resolveEmpSortValue(name, b.row, sc, sortCtx);
       const emptyA = va === '' || va === null || va === undefined;
