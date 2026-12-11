@@ -134,6 +134,45 @@
       gap: 8px;
       flex-wrap: wrap;
     }
+    /* Выпадающее меню для сгруппированных действий «ПДн / Excel» */
+    .pdn-menu {
+      position: relative;
+      display: inline-flex;
+    }
+    .pdn-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      min-width: 185px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 6px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+      z-index: 250;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .pdn-dropdown.open {
+      display: flex;
+    }
+    .pdn-dropdown button {
+      width: 100%;
+      justify-content: flex-start;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 8px 10px;
+      text-align: left;
+      color: var(--text);
+      background: transparent;
+    }
+    .pdn-dropdown button:hover {
+      background: var(--soft);
+      color: var(--accent);
+      border-color: #dbe7fc;
+      box-shadow: none;
+    }
     /* Панель фильтрации и поиска для вкладки "Сотрудники РиТО" */
     .rito-filter-bar {
       display: flex;
@@ -382,10 +421,16 @@
         <div id="employeesTopActions" class="tab-action-group" style="display:none;">
           <input id="pdnFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="handleLocalPdnFile(event)">
           <input id="empImportFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="handleEmpImportFile(event)">
-          <button type="button" onclick="document.getElementById('pdnFileInput').click()" title="Локально в браузере загрузить файл ПДн (.xlsx или .csv) без отправки на сервер">Загрузить ПДн</button>
+          <button id="pdnDirectBtn" type="button" onclick="document.getElementById('pdnFileInput').click()" title="Локально в браузере загрузить файл ПДн (.xlsx или .csv) без отправки на сервер" style="display:none;">Загрузить ПДн</button>
+          <div id="pdnMenuWrap" class="pdn-menu">
+            <button id="pdnMenuBtn" type="button" onclick="togglePdnMenu(event)" title="Загрузка ПДн, импорт и экспорт Excel">ПДн / Excel ▾</button>
+            <div id="pdnDropdown" class="pdn-dropdown">
+              <button type="button" onclick="closePdnMenu(); document.getElementById('pdnFileInput').click()" title="Локально в браузере загрузить файл ПДн (.xlsx или .csv) без отправки на сервер">Загрузить ПДн</button>
+              <button id="empImportBtn" type="button" onclick="closePdnMenu(); document.getElementById('empImportFileInput').click()" title="Импортировать список сотрудников из Excel или CSV">Импорт Excel</button>
+              <button id="empExportBtn" type="button" onclick="closePdnMenu(); exportEmpExcel()" title="Выгрузить текущий список сотрудников в Excel">Экспорт Excel</button>
+            </div>
+          </div>
           <button id="toggleDismissedBtn" type="button" onclick="toggleDismissedEmployees()" title="Показать или скрыть уволенных сотрудников">Показать уволенных</button>
-          <button id="empImportBtn" type="button" onclick="document.getElementById('empImportFileInput').click()" title="Импортировать список сотрудников из Excel или CSV">Импорт Excel</button>
-          <button id="empExportBtn" type="button" onclick="exportEmpExcel()" title="Выгрузить текущий список сотрудников в Excel">Экспорт Excel</button>
           <button type="button" onclick="copyEmpSelection()" title="Копировать выделенное в буфер обмена (Ctrl+C)">Копировать</button>
           <button id="empAddBtn" type="button" onclick="addRow(getActiveEmpTab())">+ строку</button>
           <button id="empDeleteBtn" type="button" onclick="deleteRow(getActiveEmpTab())">- строку</button>
@@ -1410,11 +1455,29 @@ function resetRitoFilters() {
   renderTable('employees_rito', state.employees_rito || [], true);
 }
 
+// Открытие и закрытие выпадающего меню «ПДн / Excel»
+function togglePdnMenu(event) {
+  if (event) event.stopPropagation();
+  const dd = document.getElementById('pdnDropdown');
+  if (dd) dd.classList.toggle('open');
+}
+function closePdnMenu() {
+  const dd = document.getElementById('pdnDropdown');
+  if (dd) dd.classList.remove('open');
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#pdnMenuWrap')) closePdnMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closePdnMenu();
+});
+
 // Управление отображением кнопок действий в шапке в зависимости от выбранной вкладки
 function updateTopActions(activeTab){
   const empGroup = document.getElementById('employeesTopActions');
   const invGroup = document.getElementById('inventoryTopActions');
   const ritoBar = document.getElementById('ritoFilterBar');
+  closePdnMenu();
   if (ritoBar) {
     ritoBar.style.display = (activeTab === 'employees_rito') ? 'flex' : 'none';
   }
@@ -1422,10 +1485,14 @@ function updateTopActions(activeTab){
     empGroup.style.display = isEmpTab(activeTab) ? 'flex' : 'none';
     const empAddBtn = document.getElementById('empAddBtn');
     const empDeleteBtn = document.getElementById('empDeleteBtn');
+    const pdnMenuWrap = document.getElementById('pdnMenuWrap');
+    const pdnDirectBtn = document.getElementById('pdnDirectBtn');
     const empImportBtn = document.getElementById('empImportBtn');
     const empExportBtn = document.getElementById('empExportBtn');
     if (empAddBtn) empAddBtn.style.display = IS_ADMIN ? '' : 'none';
     if (empDeleteBtn) empDeleteBtn.style.display = IS_ADMIN ? '' : 'none';
+    if (pdnMenuWrap) pdnMenuWrap.style.display = IS_ADMIN ? 'inline-flex' : 'none';
+    if (pdnDirectBtn) pdnDirectBtn.style.display = IS_ADMIN ? 'none' : '';
     if (empImportBtn) empImportBtn.style.display = IS_ADMIN ? '' : 'none';
     if (empExportBtn) empExportBtn.style.display = IS_ADMIN ? '' : 'none';
     if (isEmpTab(activeTab)) updateDismissedButton();
