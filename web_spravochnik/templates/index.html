@@ -484,7 +484,7 @@ let state = null;
 let savedState = null;
 let canceledState = null;
   const EMP_HEADERS = ['Должность','ФИО','ФИО полное','Таб. №','Молоко комп','Молоко выдача','Дата приема','Дата искл.','Отпуск (дней)','Молоко прим.'];
-  const EMP_RITO_HEADERS = ['Служба','Участок','Бригада','Должность','ФИО','ФИО полное','Таб. №'];
+  const EMP_RITO_HEADERS = ['Служба','Участок','Бригада','Должность','ФИО','ФИО полное','Таб. №','Дата искл.'];
   const headers = {
     norms: ['Месяц','Кал. дни','Раб. дни','Вых и празд.','40-ч','36-ч','Переносы дней','Праздники'],
     employees: EMP_HEADERS,
@@ -580,6 +580,7 @@ function renderTable(name, rows, editableRows){
           <col style="width:160px">
           <col style="width:220px">
           <col style="width:120px">
+          <col style="width:120px">
         </colgroup>`
     : name === 'inventory'
       ? `<colgroup>
@@ -672,7 +673,9 @@ function renderTable(name, rows, editableRows){
     html += `<tr class="${rowClass}" onclick="selectRow('${name}', ${r})"${trDraggable}>${rowNumCell}`;
     headers[name].forEach((_, c) => {
       const val = row[c] ?? '';
-      if (name === 'employees_rito') {
+      if (name === 'employees_rito' && c === 7) {
+        html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><input type="date" value="${escapeHtml(val)}" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r});" onchange="setCell('${name}',${r},${c},this.value); updateDismissedButton();"` : 'disabled'}></td>`;
+      } else if (name === 'employees_rito') {
         const cls = c < 6 ? 'left' : '';
         html += `<td class="emp-cell" data-row="${r}" data-col="${c}"><textarea class="${cls}" rows="1" ${CAN_EDIT ? `onclick="event.stopPropagation(); selectRow('${name}', ${r});" onfocus="selectRow('${name}', ${r}); autoResizeTextarea(this);" oninput="setCell('${name}',${r},${c},this.value); autoResizeTextarea(this);"` : 'readonly'}>${escapeHtml(val)}</textarea></td>`;
       } else if(name === 'employees' && (c === 4 || c === 5)){
@@ -1179,6 +1182,7 @@ function isEmpRowDismissed(tabName, row) {
     return String(row[7] ?? '').trim() !== '';
   }
   if (tabName === 'employees_rito') {
+    if (String(row[7] ?? '').trim() !== '') return true;
     const keys = getDismissedKeySet();
     if (!keys.size) return false;
     for (const idx of [6, 4, 5]) {
@@ -1452,6 +1456,7 @@ function syncRtpsEmployeesFromRito() {
     const shortFio = String(r[4] ?? '').trim();
     const fullFio = String(r[5] ?? '').trim();
     const tabNum = String(r[6] ?? '').trim();
+    const ritoExclDate = String(r[7] ?? '').trim();
     const prev =
       byKey.get(tabNum.toLowerCase()) ||
       byKey.get(shortFio.toLowerCase()) ||
@@ -1466,12 +1471,12 @@ function syncRtpsEmployeesFromRito() {
         Boolean(prev[4]),
         Boolean(prev[5]),
         prev[6] ?? '',
-        prev[7] ?? '',
+        ritoExclDate || (prev[7] ?? ''),
         prev[8] !== '' && prev[8] !== undefined && prev[8] !== null ? prev[8] : 28,
         prev[9] ?? '',
       ];
     }
-    return [pos, shortFio, fullFio, tabNum, false, false, '', '', 28, ''];
+    return [pos, shortFio, fullFio, tabNum, false, false, '', ritoExclDate, 28, ''];
   });
 
   if (JSON.stringify(nextEmp) === JSON.stringify(oldEmp)) return false;
@@ -1694,7 +1699,7 @@ function exportEmpExcel() {
       const milkComp = !isRito ? ((getEmpCellText(r, 4) === '1' || rawRow[4] === true) ? 'Да' : 'Нет') : 'Нет';
       const milkIssue = !isRito ? ((getEmpCellText(r, 5) === '1' || rawRow[5] === true) ? 'Да' : 'Нет') : 'Нет';
       const hireDate = !isRito ? getEmpCellText(r, 6) : '';
-      const exclDate = !isRito ? getEmpCellText(r, 7) : '';
+      const exclDate = getEmpCellText(r, 7);
       const vacDays = !isRito ? (getEmpCellText(r, 8) || '28') : '28';
       const milkNote = !isRito ? getEmpCellText(r, 9) : '';
 
@@ -1875,7 +1880,8 @@ function _parseEmpImportRows(tabName, rawRows) {
     const storedTab = effectiveSysId || realTab;
 
     if (tabName === 'employees_rito') {
-      const row = [service, section, brigade, storedPos, storedShort, storedFull, storedTab];
+      const exclDate = _normalizeImportDate(readField('exclDate', 11));
+      const row = [service, section, brigade, storedPos, storedShort, storedFull, storedTab, exclDate];
       if (row.some(v => v !== '')) parsed.push(row);
     } else {
       const milkComp = _parseImportBool(readField('milkComp', 8));

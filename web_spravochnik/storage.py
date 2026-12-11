@@ -156,12 +156,12 @@ def _load_employees_table(cur: sqlite3.Cursor, table_name: str, year: int) -> li
 
 
 def _load_employees_rito(cur: sqlite3.Cursor, year: int) -> list:
-    """Загрузчик списка сотрудников РиТО (Служба, Участок, Бригада, Должность, ФИО, ФИО полное, Таб. №)."""
+    """Загрузчик списка сотрудников РиТО (Служба, Участок, Бригада, Должность, ФИО, ФИО полное, Таб. №, Дата искл.)."""
     rows = []
     emp_idx = 0
     for row in cur.execute(
         """
-        SELECT service, section, brigade, pos, name, full_name, tab_num
+        SELECT service, section, brigade, pos, name, full_name, tab_num, exclude_date
         FROM employees_rito
         WHERE y=?
         ORDER BY rowid
@@ -176,6 +176,7 @@ def _load_employees_rito(cur: sqlite3.Cursor, year: int) -> list:
         name = text(row["name"])
         full_name = text(row["full_name"])
         raw_tab = text(row["tab_num"])
+        exclude_date = text(row["exclude_date"])
 
         # Если запись хранится в анонимизированном виде (ID_xxx / Работник №), формируем стандартные плейсхолдеры
         if (raw_tab and raw_tab.startswith("ID_")) or name.startswith("Работник №"):
@@ -188,7 +189,7 @@ def _load_employees_rito(cur: sqlite3.Cursor, year: int) -> list:
             full_name = f"СотрудникПолн №{num_part}"
             raw_tab = f"ID_{num_part:03d}"
 
-        rows.append([service, section, brigade, pos, name, full_name, raw_tab])
+        rows.append([service, section, brigade, pos, name, full_name, raw_tab, exclude_date])
     return rows
 
 
@@ -445,21 +446,21 @@ def _save_employees_rito(cur: sqlite3.Cursor, year: int, employees_rito: list) -
     cur.execute("DELETE FROM employees_rito WHERE y=?", (year,))
     rito_rows = []
     for row in employees_rito:
-        row = list(row or []) + [""] * 7
-        service, section, brigade, pos, name, full_name, tab_num = [text(v).strip() for v in row[:7]]
+        row = list(row or []) + [""] * 8
+        service, section, brigade, pos, name, full_name, tab_num, exclude_date = [text(v).strip() for v in row[:8]]
 
         search_key = tab_num or name or full_name
         service, section, brigade, pos, name, full_name, tab_num = _merge_employee_lookup(
             search_key, pos, name, full_name, tab_num, service, section, brigade
         )
 
-        if service or section or brigade or pos or name or full_name or tab_num:
-            rito_rows.append((year, service, section, brigade, pos, name, full_name, tab_num))
+        if service or section or brigade or pos or name or full_name or tab_num or exclude_date:
+            rito_rows.append((year, service, section, brigade, pos, name, full_name, tab_num, exclude_date))
 
     cur.executemany(
         """
-        INSERT INTO employees_rito (y, service, section, brigade, pos, name, full_name, tab_num)
-        VALUES (?,?,?,?,?,?,?,?)
+        INSERT INTO employees_rito (y, service, section, brigade, pos, name, full_name, tab_num, exclude_date)
+        VALUES (?,?,?,?,?,?,?,?,?)
         """,
         rito_rows,
     )
