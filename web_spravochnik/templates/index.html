@@ -314,6 +314,11 @@
     table.employees-table th.emp-col-th:hover .sort-ind.inactive {
       opacity: 0.9;
     }
+    /* Убираем стандартную чёрную рамку фокуса браузера внутри выделенной ячейки */
+    table.employees-table textarea:focus,
+    table.employees-table input:focus {
+      outline: none;
+    }
     /* Всплывающее уведомление о копировании */
     .copy-toast {
       position: fixed;
@@ -1185,17 +1190,9 @@ function getDismissedKeySet() {
 
 function isEmpRowDismissed(tabName, row) {
   if (!Array.isArray(row)) return false;
-  if (tabName === 'employees') {
+  if (tabName === 'employees' || tabName === 'employees_rito') {
+    // На обеих вкладках статус исключения определяется собственной колонкой «Дата искл.» (индекс 7)
     return String(row[7] ?? '').trim() !== '';
-  }
-  if (tabName === 'employees_rito') {
-    if (String(row[7] ?? '').trim() !== '') return true;
-    const keys = getDismissedKeySet();
-    if (!keys.size) return false;
-    for (const idx of [6, 4, 5]) {
-      const k = String(row[idx] ?? '').trim().toLowerCase();
-      if (k && keys.has(k)) return true;
-    }
   }
   return false;
 }
@@ -1458,6 +1455,7 @@ function syncRtpsEmployeesFromRito() {
     }
   }
 
+  const matchedOld = new Set();
   const nextEmp = rtpsRows.map(r => {
     const pos = String(r[3] ?? '').trim();
     const shortFio = String(r[4] ?? '').trim();
@@ -1470,6 +1468,7 @@ function syncRtpsEmployeesFromRito() {
       byKey.get(fullFio.toLowerCase()) ||
       null;
     if (prev) {
+      matchedOld.add(prev);
       return [
         pos,
         shortFio,
@@ -1485,6 +1484,14 @@ function syncRtpsEmployeesFromRito() {
     }
     return [pos, shortFio, fullFio, tabNum, false, false, '', ritoExclDate, 28, ''];
   });
+
+  // Сохраняем в «Сотрудники РТПС» выбывших (например, переведённых на другой участок) с заполненной «Датой искл.»
+  for (const er of oldEmp) {
+    if (!Array.isArray(er) || matchedOld.has(er)) continue;
+    if (String(er[7] ?? '').trim() !== '') {
+      nextEmp.push(er);
+    }
+  }
 
   if (JSON.stringify(nextEmp) === JSON.stringify(oldEmp)) return false;
   state.employees = nextEmp;
@@ -2479,11 +2486,25 @@ let empDragging = false;
 let empRowDragging = false;
 let empColDragging = false;
 
+// Возвращает визуальный индекс строки в tbody (корректно работает при фильтрации и сортировке)
+function getEmpVisualRowIndex(el) {
+  const tr = el ? el.closest('tr') : null;
+  return (tr && typeof tr.sectionRowIndex === 'number' && tr.sectionRowIndex >= 0) ? tr.sectionRowIndex : -1;
+}
+
+// Возвращает число отображаемых строк данных в активной таблице сотрудников
+function getEmpVisibleRowCount(panel) {
+  if (!panel) return 0;
+  return panel.querySelectorAll('tbody tr').length;
+}
+
 // Установка диапазона выделения ячеек
 function setEmpSelection(anchor, focus, type = 'cell') {
   if (!anchor || !focus) return;
+  const panel = getActiveEmpPanel();
   const tabName = getActiveEmpTab();
-  const maxRow = (state?.[tabName]?.length || 1) - 1;
+  const visibleCount = getEmpVisibleRowCount(panel);
+  const maxRow = Math.max(0, (visibleCount || state?.[tabName]?.length || 1) - 1);
   const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
 
   const startRow = Math.max(0, Math.min(anchor.row, focus.row));
@@ -2545,7 +2566,7 @@ function applyEmpSelectionClasses() {
 
   const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
   const isFullRow = (sel.startCol === 0 && sel.endCol === maxCol);
-  const isFullCol = (sel.startRow === 0 && sel.endRow >= (state?.[tabName] ? state[tabName].length - 1 : 0));
+  const isFullCol = (sel.startRow === 0 && sel.endRow >= Math.max(0, rowEls.length - 1));
 
   for (let i = 0; i < visibleIndices.length; i++) {
     const r = visibleIndices[i];
@@ -2670,11 +2691,13 @@ function copyEmpSelection(event) {
   const lines = [];
   for (let r = sel.startRow; r <= sel.endRow; r++) {
     const rowEl = rowEls[r];
-    // Пропуск скрытых строк при фильтрации
-    if (rowEl && rowEl.style.display === 'none') continue;
+    if (!rowEl || rowEl.style.display === 'none') continue;
+    const rowNumTd = rowEl.querySelector('td.row-num');
+    if (!rowNumTd) continue;
+    const stateRow = Number(rowNumTd.dataset.row);
     const rowValues = [];
     for (let c = sel.startCol; c <= sel.endCol; c++) {
-      rowValues.push(formatTsvCell(getEmpCellText(r, c)));
+      rowValues.push(formatTsvCell(getEmpCellText(stateRow, c)));
     }
     lines.push(rowValues.join('\t'));
   }
@@ -2714,7 +2737,7 @@ function copyViaTextarea(text) {
 // Выделение всех строк и столбцов таблицы сотрудников
 function selectEmpAll() {
   const tabName = getActiveEmpTab();
-  const maxRow = (state?.[tabName]?.length || 1) - 1;
+  const maxRow = Math.max(0, getEmpVisibleRowCount(getActiveEmpPanel()) - 1);
   const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
   empSelectionAnchor = { row: 0, col: 0, type: 'all' };
   setEmpSelection({ row: 0, col: 0 }, { row: maxRow, col: maxCol }, 'all');
@@ -2737,7 +2760,7 @@ function handleEmpMouseDown(e) {
   const colTh = e.target.closest('th.emp-col-th');
   if (colTh) {
     const c = Number(colTh.dataset.col);
-    const maxRow = (state?.[tabName]?.length || 1) - 1;
+    const maxRow = Math.max(0, getEmpVisibleRowCount(getActiveEmpPanel()) - 1);
     if (e.shiftKey && empSelectionAnchor && empSelectionAnchor.type === 'col') {
       setEmpSelection({ row: 0, col: empSelectionAnchor.col }, { row: maxRow, col: c }, 'col');
     } else {
@@ -2754,17 +2777,19 @@ function handleEmpMouseDown(e) {
   // 3. Клик по ячейке с номером строки (выделение всей строки)
   const rowNum = e.target.closest('td.row-num');
   if (rowNum) {
-    const r = Number(rowNum.dataset.row);
+    const stateRow = Number(rowNum.dataset.row);
+    const vr = getEmpVisualRowIndex(rowNum);
+    if (vr < 0) return;
     const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
     if (e.shiftKey && empSelectionAnchor && (empSelectionAnchor.type === 'row' || empSelectionAnchor.type === 'cell')) {
       e.preventDefault();
-      setEmpSelection({ row: empSelectionAnchor.row, col: 0 }, { row: r, col: maxCol }, 'row');
+      setEmpSelection({ row: empSelectionAnchor.row, col: 0 }, { row: vr, col: maxCol }, 'row');
     } else {
-      empSelectionAnchor = { row: r, col: 0, type: 'row' };
+      empSelectionAnchor = { row: vr, col: 0, type: 'row' };
       empIsMouseDown = true;
       empRowDragging = true;
-      setEmpSelection({ row: r, col: 0 }, { row: r, col: maxCol }, 'row');
-      selected[tabName] = r;
+      setEmpSelection({ row: vr, col: 0 }, { row: vr, col: maxCol }, 'row');
+      selected[tabName] = stateRow;
     }
     return;
   }
@@ -2772,18 +2797,20 @@ function handleEmpMouseDown(e) {
   // 4. Клик по ячейке данных
   const cell = e.target.closest('td.emp-cell');
   if (cell) {
-    const r = Number(cell.dataset.row);
+    const stateRow = Number(cell.dataset.row);
+    const vr = getEmpVisualRowIndex(cell);
+    if (vr < 0) return;
     const c = Number(cell.dataset.col);
     if (e.shiftKey && empSelectionAnchor) {
       e.preventDefault();
-      setEmpSelection(empSelectionAnchor, { row: r, col: c }, 'cell');
+      setEmpSelection(empSelectionAnchor, { row: vr, col: c }, 'cell');
       return;
     }
-    empSelectionAnchor = { row: r, col: c, type: 'cell' };
+    empSelectionAnchor = { row: vr, col: c, type: 'cell' };
     empIsMouseDown = true;
     empDragging = false;
-    setEmpSelection({ row: r, col: c }, { row: r, col: c }, 'cell');
-    selected[tabName] = r;
+    setEmpSelection({ row: vr, col: c }, { row: vr, col: c }, 'cell');
+    selected[tabName] = stateRow;
     // preventDefault не вызывается, чтобы текстовое поле получало фокус и каретку для редактирования
   }
 }
@@ -2805,7 +2832,7 @@ function handleEmpMouseOver(e) {
     if (colTh && empSelectionAnchor) {
       const c = Number(colTh.dataset.col);
       if (c !== empSelectionAnchor.col) empColDraggedMulti = true;
-      const maxRow = (state?.[tabName]?.length || 1) - 1;
+      const maxRow = Math.max(0, getEmpVisibleRowCount(getActiveEmpPanel()) - 1);
       setEmpSelection({ row: 0, col: empSelectionAnchor.col }, { row: maxRow, col: c }, 'col');
     }
     return;
@@ -2815,9 +2842,10 @@ function handleEmpMouseOver(e) {
   if (empRowDragging) {
     const rowNum = e.target.closest('td.row-num');
     if (rowNum && empSelectionAnchor) {
-      const r = Number(rowNum.dataset.row);
+      const vr = getEmpVisualRowIndex(rowNum);
+      if (vr < 0) return;
       const maxCol = (headers[tabName] ? headers[tabName].length : 10) - 1;
-      setEmpSelection({ row: empSelectionAnchor.row, col: 0 }, { row: r, col: maxCol }, 'row');
+      setEmpSelection({ row: empSelectionAnchor.row, col: 0 }, { row: vr, col: maxCol }, 'row');
     }
     return;
   }
@@ -2826,15 +2854,16 @@ function handleEmpMouseOver(e) {
   if (empSelectionAnchor && empSelectionAnchor.type === 'cell') {
     const cell = e.target.closest('td.emp-cell');
     if (!cell) return;
-    const r = Number(cell.dataset.row);
+    const vr = getEmpVisualRowIndex(cell);
+    if (vr < 0) return;
     const c = Number(cell.dataset.col);
-    if (r !== empSelectionAnchor.row || c !== empSelectionAnchor.col) {
+    if (vr !== empSelectionAnchor.row || c !== empSelectionAnchor.col) {
       empDragging = true;
       if (document.activeElement && (document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'INPUT')) {
         document.activeElement.blur();
       }
       window.getSelection()?.removeAllRanges();
-      setEmpSelection(empSelectionAnchor, { row: r, col: c }, 'cell');
+      setEmpSelection(empSelectionAnchor, { row: vr, col: c }, 'cell');
     }
   }
 }
