@@ -455,13 +455,14 @@
 </div>
 <!-- Модальное окно выбора режима импорта сотрудников -->
 <div id="empImportModeModal" class="modal-backdrop" onclick="if (event.target === this) closeEmpImportModal()">
-  <div class="modal" onclick="event.stopPropagation()" style="width:min(460px, 100%);">
+  <div class="modal" onclick="event.stopPropagation()" style="width:min(540px, 100%);">
     <h2>Импорт сотрудников</h2>
     <p id="empImportModeText" style="margin:0 0 14px; font-size:14px; color:#475569; line-height:1.45;"></p>
     <div class="modal-actions" style="flex-wrap:wrap;">
       <button type="button" onclick="closeEmpImportModal()">Отмена</button>
       <button type="button" onclick="applyEmpImportMode('append')">Добавить в конец</button>
-      <button type="button" class="primary" onclick="applyEmpImportMode('replace')">Заменить список</button>
+      <button type="button" onclick="applyEmpImportMode('replace')">Заменить список</button>
+      <button type="button" class="primary" onclick="applyEmpImportMode('sync')" title="Обновить текущих, добавить новых, а отсутствующих в файле пометить сегодняшней датой">Обновить список</button>
     </div>
   </div>
 </div>
@@ -488,8 +489,8 @@ let showDismissedEmp = false;
 let state = null;
 let savedState = null;
 let canceledState = null;
-  const EMP_HEADERS = ['Должность','ФИО','ФИО полное','Таб. №','Молоко комп','Молоко выдача','Дата приема','Дата искл.','Отпуск (дней)','Молоко прим.'];
-  const EMP_RITO_HEADERS = ['Служба','Участок','Бригада','Должность','ФИО','ФИО полное','Таб. №','Дата искл.'];
+  const EMP_HEADERS = ['Должность','ФИО','ФИО полное','Таб. №','Молоко комп','Молоко выдача','Дата приема','Дата перевода','Отпуск (дней)','Молоко прим.'];
+  const EMP_RITO_HEADERS = ['Служба','Участок','Бригада','Должность','ФИО','ФИО полное','Таб. №','Дата увольнения'];
   const headers = {
     norms: ['Месяц','Кал. дни','Раб. дни','Вых и празд.','40-ч','36-ч','Переносы дней','Праздники'],
     employees: EMP_HEADERS,
@@ -1813,7 +1814,7 @@ function _detectEmpColMap(headerRow) {
     milkComp: findIdx(h => h.includes('молоко комп')),
     milkIssue: findIdx(h => h.includes('молоко выдач')),
     hireDate: findIdx(h => h.includes('дата прием') || h === 'прием'),
-    exclDate: findIdx(h => h.includes('дата искл') || h.includes('увольн')),
+    exclDate: findIdx(h => h.includes('дата искл') || h.includes('увольн') || h.includes('перевод')),
     vacDays: findIdx(h => h.includes('отпуск')),
     milkNote: findIdx(h => h.includes('молоко прим') || h.includes('примеч')),
   };
@@ -1948,22 +1949,95 @@ function applyEmpImportMode(mode) {
   const { tabName, rows, pdnMap, pdnRecords } = pendingEmpImport;
   closeEmpImportModal();
   _mergeLocalPdnFromImport(pdnMap, pdnRecords);
-  if (mode === 'replace') {
+
+  let summaryMsg = `Импортировано строк: ${rows.length}. Не забудьте нажать «Сохранить».`;
+
+  if (mode === 'sync') {
+    // Умное обновление: обновляем существующих, добавляем новых, отсутствующих в файле помечаем сегодняшней датой
+    const existing = Array.isArray(state[tabName]) ? state[tabName] : [];
+    const keyCols = (tabName === 'employees_rito') ? [6, 4, 5] : [3, 1, 2];
+    const existingByKey = new Map();
+    for (const er of existing) {
+      if (!Array.isArray(er)) continue;
+      for (const idx of keyCols) {
+        const k = String(er[idx] ?? '').trim().toLowerCase();
+        if (k && !existingByKey.has(k)) existingByKey.set(k, er);
+      }
+    }
+
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const matchedExisting = new Set();
+    const merged = [];
+    let updatedCount = 0;
+    let addedCount = 0;
+    let markedDismissedCount = 0;
+
+    for (const row of rows) {
+      let prev = null;
+      for (const idx of keyCols) {
+        const k = String(row[idx] ?? '').trim().toLowerCase();
+        if (k && existingByKey.has(k)) {
+          prev = existingByKey.get(k);
+          break;
+        }
+      }
+      if (prev && !matchedExisting.has(prev)) {
+        matchedExisting.add(prev);
+        updatedCount++;
+        if (tabName === 'employees_rito') {
+          merged.push([
+            row[0], row[1], row[2], row[3], row[4], row[5], row[6],
+            row[7] || prev[7] || ''
+          ]);
+        } else {
+          merged.push([
+            row[0], row[1], row[2], row[3],
+            Boolean(row[4] || prev[4]),
+            Boolean(row[5] || prev[5]),
+            row[6] || prev[6] || '',
+            row[7] || prev[7] || '',
+            (row[8] !== '' && row[8] !== undefined && row[8] !== null) ? row[8] : (prev[8] ?? 28),
+            row[9] || prev[9] || ''
+          ]);
+        }
+      } else {
+        addedCount++;
+        merged.push(row);
+      }
+    }
+
+    // Сотрудников, которых уже нет в новом файле, сохраняем с датой увольнения/перевода
+    for (const er of existing) {
+      if (!Array.isArray(er) || matchedExisting.has(er)) continue;
+      const kept = [...er];
+      if (String(kept[7] ?? '').trim() === '') {
+        kept[7] = todayIso;
+        markedDismissedCount++;
+      }
+      merged.push(kept);
+    }
+
+    state[tabName] = merged;
+    summaryMsg = `Обновлено: ${updatedCount}, добавлено новых: ${addedCount}, помечено выбывшими (${todayIso}): ${markedDismissedCount}. Не забудьте нажать «Сохранить».`;
+  } else if (mode === 'replace') {
     state[tabName] = rows;
   } else {
     state[tabName] = [...(state[tabName] || []), ...rows];
   }
+
   selected[tabName] = -1;
   clearEmpSelection();
   renderTable(tabName, state[tabName], true);
   if (tabName === 'employees_rito') {
     syncRtpsEmployeesFromRito();
   }
+  updateDismissedButton();
   updateSaveButton();
   if (typeof window.applyCustomLabels === 'function') {
     window.applyCustomLabels();
   }
-  alert(`Импортировано строк: ${rows.length}. Не забудьте нажать «Сохранить».`);
+  alert(summaryMsg);
 }
 
 function handleEmpImportFile(event) {
@@ -1989,7 +2063,7 @@ function handleEmpImportFile(event) {
     }
     const textEl = document.getElementById('empImportModeText');
     if (textEl) {
-      textEl.textContent = `В файле найдено строк: ${rows.length}. В текущей таблице уже есть записей: ${existingCount}. Как выполнить импорт?`;
+      textEl.textContent = `В файле найдено строк: ${rows.length}. В текущей таблице уже есть записей: ${existingCount}. «Обновить список» обновит существующих, добавит новых, а отсутствующих в файле пометит сегодняшней датой увольнения/перевода.`;
     }
     document.getElementById('empImportModeModal')?.classList.add('show');
   };
