@@ -277,7 +277,7 @@
     th, td { border: 1px solid var(--line); padding: 0; height: 34px; text-align: center; overflow: hidden; }
     th { background: #eef4fb; font-weight: 700; }
     table.employees-table td { height: auto; vertical-align: middle; position: relative; }
-    table.employees-table th { height: 34px; vertical-align: middle; }
+    table.employees-table th { height: 34px; vertical-align: middle; padding: 4px 6px; line-height: 1.2; }
     table.norms-table th, table.norms-table td { white-space: nowrap; }
     table.employees-table th, table.employees-table td { white-space: normal; }
     td input { width: 100%; height: 34px; border: 0; padding: 6px 8px; font: inherit; text-align: center; background: transparent; }
@@ -610,16 +610,16 @@ function renderTable(name, rows, editableRows){
     : name === 'employees'
       ? `<colgroup>
           <col style="width:42px">
-          <col style="width:240px">
-          <col style="width:160px">
-          <col style="width:200px">
-          <col style="width:110px">
-          <col style="width:100px">
-          <col style="width:100px">
-          <col style="width:120px">
-          <col style="width:120px">
-          <col style="width:110px">
           <col>
+          <col style="width:165px">
+          <col style="width:215px">
+          <col style="width:105px">
+          <col style="width:92px">
+          <col style="width:92px">
+          <col style="width:118px">
+          <col style="width:118px">
+          <col style="width:88px">
+          <col style="width:185px">
         </colgroup>`
     : name === 'employees_rito'
       ? `<colgroup>
@@ -647,6 +647,13 @@ function renderTable(name, rows, editableRows){
         </colgroup>`
     : '';
 
+  // Форматирование заголовков с переносом строк для компактности
+  const empHeaderLabels = {
+    'Дата приема': 'Дата<br>приема',
+    'Дата перевода': 'Дата<br>перевода',
+    'Дата увольнения': 'Дата<br>увольнения',
+    'Отпуск (дней)': 'Отпуск<br>(дней)',
+  };
   const sortInfo = isEmpTab(name) ? empSortState[name] : null;
   const theadHtml = isEmpTab(name)
     ? `<thead><tr><th class="emp-corner-th" style="width:42px" onclick="selectEmpAll()" title="Выделить всю таблицу (Ctrl+A)">№</th>` +
@@ -655,7 +662,8 @@ function renderTable(name, rows, editableRows){
         const ind = isSorted
           ? `<span class="sort-ind">${sortInfo.dir === 'asc' ? '▲' : '▼'}</span>`
           : `<span class="sort-ind inactive">⇅</span>`;
-        return `<th class="emp-col-th" data-col="${c}" title="Клик — сортировка; протягивание — выделить столбцы">${h}${ind}</th>`;
+        const label = empHeaderLabels[h] || h;
+        return `<th class="emp-col-th" data-col="${c}" title="Клик — сортировка; протягивание — выделить столбцы">${label}${ind}</th>`;
       }).join('') +
       `</tr></thead>`
     : `<thead><tr><th style="width:42px">№</th>` + headers[name].map(h => `<th>${h}</th>`).join('') + `</tr></thead>`;
