@@ -7,7 +7,8 @@ from threading import Lock
 # Корневой каталог модуля и пути к данным
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
-DB_FILE = DATA_DIR / "alsn.db"
+# Рабочая база объединена с общей базой комплекса base/common_database.db
+DB_FILE = ROOT.parent / "base" / "common_database.db"
 SHARED_DATA_DIR = ROOT.parent / "data"
 WEB_USERS_DB = ROOT.parent / "base" / "web_users.db"
 WEB_SECRET_FILE = SHARED_DATA_DIR / "web_secret.txt"

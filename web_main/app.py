@@ -42,8 +42,9 @@ OTPUSK_SITE_URL = os.environ.get("OTPUSK_SITE_URL", "http://yrtps.ru/otpusk")
 FAILED_ATTEMPTS: dict[str, list[float]] = {}
 DB_FILE = ROOT.parent / "base" / "web_users.db"
 COMMON_DB_FILE = ROOT.parent / "base" / "common_database.db"
-ALSN_DB_FILE = ROOT.parent / "web_alsn" / "data" / "alsn.db"
-EQUIPMENT_DB_FILE = ROOT.parent / "web_equipment" / "data" / "equipment.db"
+# Все рабочие модули (включая АЛСН и Оборудование) используют единую базу base/common_database.db
+ALSN_DB_FILE = COMMON_DB_FILE
+EQUIPMENT_DB_FILE = COMMON_DB_FILE
 # Идентификатор сборки веб-сервиса
 BUILD_ID = "web-main-2026-11-19"
 

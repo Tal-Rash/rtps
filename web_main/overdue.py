@@ -16,8 +16,8 @@ from rtps_common import connect_sqlite
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_COMMON_DB = ROOT.parent / "base" / "common_database.db"
-DEFAULT_ALSN_DB = ROOT.parent / "web_alsn" / "data" / "alsn.db"
-DEFAULT_EQUIPMENT_DB = ROOT.parent / "web_equipment" / "data" / "equipment.db"
+DEFAULT_ALSN_DB = DEFAULT_COMMON_DB
+DEFAULT_EQUIPMENT_DB = DEFAULT_COMMON_DB
 
 # Количество дней межзамерного интервала КП для тепловозов
 KP_RECHECK_DAYS = 30
@@ -293,10 +293,15 @@ def _check_alsn_overdues(db_path: Path, today: dt.date) -> dict:
             conn.row_factory = None
             cur = conn.cursor()
 
+            # Определяем имена таблиц АЛСН (единая БД использует alsn_locomotives/alsn_warehouse)
+            existing_tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            loco_table = "alsn_locomotives" if "alsn_locomotives" in existing_tables else "locomotives"
+            wh_table = "alsn_warehouse" if "alsn_warehouse" in existing_tables else "warehouse"
+
             # Индекс принадлежности приборов локомотивам для определения местонахождения
             loco_map = {}
             try:
-                for row in cur.execute("SELECT series, number, devices_json FROM locomotives").fetchall():
+                for row in cur.execute(f"SELECT series, number, devices_json FROM {loco_table}").fetchall():
                     ser = str(row[0] or "").strip()
                     num = str(row[1] or "").strip()
                     loco_label = f"{ser} №{num}".strip() if ser and num else (num or ser)
@@ -318,9 +323,9 @@ def _check_alsn_overdues(db_path: Path, today: dt.date) -> dict:
             except Exception:
                 pass
 
-            # Проверяем структуру таблицы warehouse и наличие столбца in_repair
+            # Проверяем структуру таблицы склада АЛСН и наличие столбца in_repair
             cur = conn.cursor()
-            wh_cols = [r[1] for r in cur.execute("PRAGMA table_info(warehouse)").fetchall()]
+            wh_cols = [r[1] for r in cur.execute(f"PRAGMA table_info({wh_table})").fetchall()]
             has_in_repair = "in_repair" in wh_cols
             cols_query = "type, number, verification_date, periodicity, next_verification_date, location"
             if has_in_repair:
@@ -330,7 +335,7 @@ def _check_alsn_overdues(db_path: Path, today: dt.date) -> dict:
             wh_rows = cur.execute(
                 f"""
                 SELECT {cols_query}
-                FROM warehouse
+                FROM {wh_table}
                 ORDER BY sort_order ASC, id ASC
                 """
             ).fetchall()

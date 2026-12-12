@@ -51,10 +51,11 @@ TRANSFER_HOLIDAYS_BY_YEAR = {
 ROOT = Path(__file__).resolve().parent
 RESOURCES_DIR = ROOT / "resourses" if (ROOT / "resourses").exists() else ROOT / "resources"
 DATA_DIR = ROOT / "data"
-DB_FILE = DATA_DIR / "grafik_ppr_web.db"
+SOURCE_DB = ROOT.parent / "base" / "common_database.db"
+# Рабочая база объединена с общей базой комплекса base/common_database.db
+DB_FILE = SOURCE_DB
 SHARED_DATA_DIR = ROOT.parent / "data"
 WEB_SECRET_FILE = SHARED_DATA_DIR / "web_secret.txt"
-SOURCE_DB = ROOT.parent / "base" / "common_database.db"
 SOURCE_DIR = ROOT.parent / "src" / "График ППР"
 
 # Настройки авторизации и сессий

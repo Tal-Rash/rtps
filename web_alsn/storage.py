@@ -140,13 +140,14 @@ def normalize_locomotives(rows: list | None) -> list[dict]:
 
 
 def init_db() -> None:
-    """Инициализация таблиц базы данных и создание индексов для быстродействия."""
+    """Инициализация таблиц АЛСН (alsn_locomotives, alsn_warehouse) в общей базе данных."""
+    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with DB_LOCK, conn_ctx() as conn:
         with conn:
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS locomotives (
+                CREATE TABLE IF NOT EXISTS alsn_locomotives (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     sort_order INTEGER NOT NULL,
                     series TEXT NOT NULL DEFAULT '',
@@ -159,7 +160,7 @@ def init_db() -> None:
             )
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS warehouse (
+                CREATE TABLE IF NOT EXISTS alsn_warehouse (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     sort_order INTEGER NOT NULL,
                     type TEXT NOT NULL DEFAULT '',
@@ -174,33 +175,33 @@ def init_db() -> None:
                 """
             )
             # Индексы для быстрой выборки с сортировкой
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_locomotives_sort ON locomotives(sort_order, id)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_warehouse_sort ON warehouse(sort_order, id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_alsn_locomotives_sort ON alsn_locomotives(sort_order, id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_alsn_warehouse_sort ON alsn_warehouse(sort_order, id)")
 
             cur = conn.cursor()
-            wh_cols = [r[1] for r in cur.execute("PRAGMA table_info(warehouse)").fetchall()]
+            wh_cols = [r[1] for r in cur.execute("PRAGMA table_info(alsn_warehouse)").fetchall()]
             if "in_repair" not in wh_cols:
-                conn.execute("ALTER TABLE warehouse ADD COLUMN in_repair INTEGER NOT NULL DEFAULT 0")
+                conn.execute("ALTER TABLE alsn_warehouse ADD COLUMN in_repair INTEGER NOT NULL DEFAULT 0")
             if "updated_at" not in wh_cols:
-                conn.execute("ALTER TABLE warehouse ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+                conn.execute("ALTER TABLE alsn_warehouse ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
 
-            cur.execute("SELECT COUNT(*) FROM locomotives")
+            cur.execute("SELECT COUNT(*) FROM alsn_locomotives")
             if int(cur.fetchone()[0] or 0) == 0:
                 conn.execute(
-                    "INSERT INTO locomotives(sort_order, series, number, inventory_num, note, devices_json) VALUES(?,?,?,?,?,?)",
+                    "INSERT INTO alsn_locomotives(sort_order, series, number, inventory_num, note, devices_json) VALUES(?,?,?,?,?,?)",
                     (1, "", "", "", "", "[]"),
                 )
 
-            cur.execute("SELECT COUNT(*) FROM warehouse")
+            cur.execute("SELECT COUNT(*) FROM alsn_warehouse")
             if int(cur.fetchone()[0] or 0) == 0:
                 conn.execute(
-                    "INSERT INTO warehouse(sort_order, type, number, verification_date, periodicity, next_verification_date, location, in_repair, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO alsn_warehouse(sort_order, type, number, verification_date, periodicity, next_verification_date, location, in_repair, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
                     (1, "", "", "", "", "", "", 0, ""),
                 )
 
 
 def load_state_from_db() -> dict:
-    """Загрузка полного актуального состояния локомотивов и склада из базы данных."""
+    """Загрузка полного актуального состояния локомотивов и склада из общей базы данных."""
     with DB_LOCK, conn_ctx() as conn:
         cur = conn.cursor()
         locomotives = [
@@ -212,10 +213,10 @@ def load_state_from_db() -> dict:
                 "devices": parse_devices_json(row["devices_json"]),
             }
             for row in cur.execute(
-                "SELECT series, number, inventory_num, note, devices_json FROM locomotives ORDER BY sort_order, id"
+                "SELECT series, number, inventory_num, note, devices_json FROM alsn_locomotives ORDER BY sort_order, id"
             ).fetchall()
         ]
-        wh_cols = [r[1] for r in cur.execute("PRAGMA table_info(warehouse)").fetchall()]
+        wh_cols = [r[1] for r in cur.execute("PRAGMA table_info(alsn_warehouse)").fetchall()]
         has_in_repair = "in_repair" in wh_cols
         has_updated_at = "updated_at" in wh_cols
         cols_query = "type, number, verification_date, periodicity, next_verification_date, location"
@@ -235,7 +236,7 @@ def load_state_from_db() -> dict:
                 "updated_at": row["updated_at"] if has_updated_at else "",
             }
             for row in cur.execute(
-                f"SELECT {cols_query} FROM warehouse ORDER BY sort_order, id"
+                f"SELECT {cols_query} FROM alsn_warehouse ORDER BY sort_order, id"
             ).fetchall()
         ]
     return {"locomotives": locomotives, "warehouse": warehouse}
@@ -246,10 +247,10 @@ def save_state_to_db(locomotives: list[dict], warehouse: list[dict]) -> None:
     with DB_LOCK, conn_ctx() as conn:
         with conn:
             cur = conn.cursor()
-            cur.execute("DELETE FROM locomotives")
-            cur.execute("DELETE FROM warehouse")
+            cur.execute("DELETE FROM alsn_locomotives")
+            cur.execute("DELETE FROM alsn_warehouse")
             cur.executemany(
-                "INSERT INTO locomotives(sort_order, series, number, inventory_num, note, devices_json) VALUES(?,?,?,?,?,?)",
+                "INSERT INTO alsn_locomotives(sort_order, series, number, inventory_num, note, devices_json) VALUES(?,?,?,?,?,?)",
                 [
                     (
                         idx + 1,
@@ -263,7 +264,7 @@ def save_state_to_db(locomotives: list[dict], warehouse: list[dict]) -> None:
                 ],
             )
             cur.executemany(
-                "INSERT INTO warehouse(sort_order, type, number, verification_date, periodicity, next_verification_date, location, in_repair, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO alsn_warehouse(sort_order, type, number, verification_date, periodicity, next_verification_date, location, in_repair, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
                 [
                     (
                         idx + 1,

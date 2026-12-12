@@ -69,9 +69,10 @@ except (ImportError, ValueError):
 DB_LOCK = RLock()
 
 def ensure_database() -> None:
-    # Инициализация рабочей базы данных и создание схемы при старте
+    # Инициализация общей базы данных и создание схемы при старте
+    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if not DB_FILE.exists() and SOURCE_DB.exists():
+    if not DB_FILE.exists() and SOURCE_DB.exists() and DB_FILE.resolve() != SOURCE_DB.resolve():
         shutil.copy2(SOURCE_DB, DB_FILE)
     db = connect_sqlite(DB_FILE)
     try:
