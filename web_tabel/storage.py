@@ -175,6 +175,22 @@ def load_system_dates(year: int) -> dict[str, list[tuple[int, int]]]:
     }
 
 
+def _canonical_emp_id(raw_tab, raw_name="") -> str:
+    """Приводит идентификатор сотрудника к единому формату ID_XXX."""
+    t = text(raw_tab).strip()
+    if t.upper().startswith("ID_"):
+        digits = "".join(ch for ch in t if ch.isdigit())
+        if digits:
+            return f"ID_{int(digits):03d}"
+    # Если ID не указан в tab_num, пробуем извлечь номер из обезличенного имени
+    n = text(raw_name).strip()
+    if n.startswith("Работник №") or n.startswith("СотрудникПолн №"):
+        digits = "".join(ch for ch in n if ch.isdigit())
+        if digits:
+            return f"ID_{int(digits):03d}"
+    return ""
+
+
 def fetch_employees_for_year(cur: sqlite3.Cursor, year: int) -> list[sqlite3.Row]:
     """Загрузка списка сотрудников за указанный год с резервным переходом на ближайший доступный год."""
     query = (
@@ -236,14 +252,13 @@ def load_state(year: int, month: int) -> dict:
         try:
             emp_rows = fetch_employees_for_year(cur, year)
             for idx, r in enumerate(emp_rows, start=1):
-                raw_tab = text(r["tab_num"])
-                num_part = idx
-                if raw_tab.startswith("ID_"):
-                    digits = "".join(ch for ch in raw_tab if ch.isdigit())
-                    if digits:
-                        num_part = int(digits)
+                emp_id = _canonical_emp_id(r["tab_num"], r["name"])
+                if emp_id:
+                    num_part = int(emp_id.split("_", 1)[1])
+                else:
+                    num_part = idx
+                    emp_id = f"ID_{num_part:03d}"
 
-                anon_id = f"ID_{num_part:03d}"
                 anon_short = f"Работник №{num_part}"
                 anon_full = f"СотрудникПолн №{num_part}"
                 anon_pos = f"Должность №{num_part}"
@@ -253,9 +268,10 @@ def load_state(year: int, month: int) -> dict:
 
                 employees.append(
                     {
+                        "id": emp_id,
                         "pos": anon_pos,
                         "name": anon_short,
-                        "tab_num": anon_id,
+                        "tab_num": emp_id,
                         "milk": int(r["milk"] or 0),
                         "milk_issue": int(r["milk_issue"] or 0),
                         "full_name": anon_full,
@@ -289,7 +305,7 @@ def load_state(year: int, month: int) -> dict:
         except Exception:
             pass
 
-        # Загружаем отпуска из модуля «График отпусков» (включая переходящие с прошлого года);
+        # Загружаем отпуска из модуля «График отпусков» строго по ID сотрудника (ID_XXX);
         # если в vacations_schedule за год пусто — берем активную версию из vacation_versions (is_active = 1)
         schedule_vacations: dict[str, list[dict]] = {}
         try:
@@ -306,13 +322,9 @@ def load_state(year: int, month: int) -> dict:
                             v_list = []
                         if not isinstance(v_list, list):
                             continue
-                        t_key = text(r["tab_num"]).strip()
-                        n_key = text(r["name"]).strip()
-                        if t_key:
-                            schedule_vacations.setdefault(t_key, []).extend(v_list)
-                        # Ключ по имени добавляем только если нет ID-табельного, чтобы исключить перепутывание сотрудников
-                        if n_key and (not t_key or not t_key.startswith("ID_")) and n_key != t_key:
-                            schedule_vacations.setdefault(n_key, []).extend(v_list)
+                        emp_id = _canonical_emp_id(r["tab_num"], r["name"])
+                        if emp_id:
+                            schedule_vacations.setdefault(emp_id, []).extend(v_list)
                 else:
                     ver_row = cur.execute(
                         "SELECT data_json FROM vacation_versions WHERE y=? AND COALESCE(is_active, 0) = 1 ORDER BY id DESC LIMIT 1",
@@ -330,12 +342,9 @@ def load_state(year: int, month: int) -> dict:
                                 v_list = item.get("vacations") or []
                                 if not isinstance(v_list, list):
                                     continue
-                                t_key = text(item.get("tab_num")).strip()
-                                n_key = text(item.get("name")).strip()
-                                if t_key:
-                                    schedule_vacations.setdefault(t_key, []).extend(v_list)
-                                if n_key and (not t_key or not t_key.startswith("ID_")) and n_key != t_key:
-                                    schedule_vacations.setdefault(n_key, []).extend(v_list)
+                                emp_id = _canonical_emp_id(item.get("tab_num"), item.get("name"))
+                                if emp_id:
+                                    schedule_vacations.setdefault(emp_id, []).extend(v_list)
         except Exception:
             pass
 

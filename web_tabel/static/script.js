@@ -321,7 +321,8 @@ function renderTable() {
   const vbody = document.getElementById("vacationsBody");
   let vHTML = "";
   (appState.employees || []).forEach((emp, r) => {
-    const tabNum = emp.tab_num || `empty_${r}`;
+    const empId = emp.id || emp.tab_num || `empty_${r}`;
+    const tabNum = emp.tab_num || empId;
     const empName = emp.name || "";
     const trClass = emp.exclude_date ? "excluded" : "";
     vHTML += `<tr class="${trClass}" draggable="true" ondragstart="rowDragStart(event, ${r})" ondragover="rowDragOver(event, ${r})" ondrop="rowDrop(event, ${r})">`;
@@ -329,9 +330,9 @@ function renderTable() {
     vHTML += `<td style="text-align: left;">${escapeHtml(emp.tab_num || '')}</td>`;
     vHTML += `<td style="text-align: left;">${escapeHtml(empName)}</td>`;
 
-    // Приоритет отдаем актуальным периодам из Графика отпусков; если там пусто — берем ручные записи табеля
-    const manualVac = (appState.vacations && appState.vacations[tabNum]) || {};
-    const schedVacs = (appState.schedule_vacations && (appState.schedule_vacations[tabNum] || appState.schedule_vacations[empName])) || [];
+    // Сопоставляем отпуска из Графика отпусков строго по ID сотрудника (ID_XXX)
+    const manualVac = (appState.vacations && (appState.vacations[empId] || appState.vacations[tabNum])) || {};
+    const schedVacs = (appState.schedule_vacations && appState.schedule_vacations[empId]) || [];
     const yearStr = String(appState.year);
     const currentYearVacs = schedVacs.filter(v => v && v.start && (String(v.start).startsWith(yearStr) || String(v.end).startsWith(yearStr)));
     const hasSched = currentYearVacs.length > 0;
@@ -1111,10 +1112,11 @@ function applyVacations() {
   };
 
   appState.employees.forEach((emp, r) => {
-    const tabNum = emp.tab_num || `empty_${r}`;
-    const empName = emp.name || '';
-    const vacData = appState.vacations && appState.vacations[tabNum];
-    const schedVacs = (appState.schedule_vacations && (appState.schedule_vacations[tabNum] || appState.schedule_vacations[empName])) || [];
+    const empId = emp.id || emp.tab_num || `empty_${r}`;
+    const tabNum = emp.tab_num || empId;
+    const vacData = appState.vacations && (appState.vacations[empId] || appState.vacations[tabNum]);
+    // Сопоставляем отпуска из Графика отпусков строго по ID сотрудника (ID_XXX)
+    const schedVacs = (appState.schedule_vacations && appState.schedule_vacations[empId]) || [];
 
     if (!appState.timesheet[tabNum]) appState.timesheet[tabNum] = {};
 
