@@ -132,6 +132,87 @@ init_db()
 async def version():
     return {"app": "web_main", "build": BUILD_ID}
 
+
+# Общий клиентский скрипт открытия окна «Помощь» поверх любого модуля без перехода на главную
+HELP_MODAL_JS = """
+(function () {
+  if (window.openRtpsHelpModal) return;
+
+  let overlay = null;
+  let iframe = null;
+
+  // Закрытие оверлея с окном помощи
+  function closeHelpOverlay() {
+    if (overlay) {
+      overlay.style.display = 'none';
+    }
+  }
+
+  // Ленивое создание оверлея и iframe при первом открытии помощи
+  function ensureOverlay() {
+    if (overlay) return;
+    overlay = document.createElement('div');
+    overlay.id = 'rtpsHelpOverlay';
+    overlay.style.cssText = [
+      'display:none',
+      'position:fixed',
+      'inset:0',
+      'z-index:999999',
+      'background:rgba(16,32,51,0.48)',
+      'backdrop-filter:blur(4px)',
+      'align-items:center',
+      'justify-content:center'
+    ].join(';');
+
+    iframe = document.createElement('iframe');
+    iframe.title = 'Помощь';
+    iframe.style.cssText = 'width:100%;height:100%;border:0;background:transparent;';
+    overlay.appendChild(iframe);
+    document.body.appendChild(overlay);
+
+    window.addEventListener('message', function (ev) {
+      if (ev && ev.data && ev.data.type === 'rtps-close-help') {
+        closeHelpOverlay();
+      }
+    });
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && overlay && overlay.style.display !== 'none') {
+        closeHelpOverlay();
+      }
+    });
+  }
+
+  window.openRtpsHelpModal = function (section, event) {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    ensureOverlay();
+    const secName = section || 'access';
+    const sec = encodeURIComponent(secName);
+    if (iframe.getAttribute('data-loaded') === '1' && iframe.contentWindow) {
+      iframe.contentWindow.postMessage({ type: 'rtps-open-help', section: secName }, '*');
+    } else {
+      iframe.setAttribute('data-loaded', '1');
+      iframe.src = '/?help=' + sec + '&embed=1';
+    }
+    overlay.style.display = 'flex';
+    return false;
+  };
+})();
+"""
+
+
+@app.get("/help-modal.js")
+async def help_modal_js():
+    """Общий скрипт показа окна «Помощь» поверх текущего модуля без перехода на главную."""
+    return Response(
+        content=HELP_MODAL_JS,
+        media_type="application/javascript; charset=utf-8",
+        headers={"Cache-Control": "no-cache"},
+    )
+
 def _cookie_value(user_id: str, role: str, modules: str, full_name: str) -> str:
     import urllib.parse
     sec = load_web_secret()

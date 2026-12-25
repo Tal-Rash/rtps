@@ -30,7 +30,7 @@
         </div>
         <div class="actions">
           <a href="/zamer-kp">В анализ</a>
-          <a class="home-link" href="/?help=zamer" title="Помощь по модулю Замер КП" aria-label="Помощь">?</a>
+          <a class="home-link" href="/?help=zamer" onclick="return openRtpsHelpModal('zamer', event)" title="Помощь по модулю Замер КП" aria-label="Помощь">?</a>
           <a class="home-link" href="/">На главную</a>
         </div>
       </div>
@@ -102,5 +102,6 @@
     window.WEAR_DEFAULT_MODE = "{{WEAR_CHART_MODE}}";
   </script>
   <script src="{{APP_PREFIX}}/static/script.js?v={{APP_VERSION}}"></script>
+  <script src="/help-modal.js"></script>
 </body>
 </html>

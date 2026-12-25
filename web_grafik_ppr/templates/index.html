@@ -29,7 +29,7 @@
           <h1>График ППР</h1>
         </div>
         <div class="controls">
-          <a class="home-link" href="/?help=ppr" onclick="return requestHomeClick(event)" title="Помощь по модулю График ППР" aria-label="Помощь">?</a>
+          <a class="home-link" href="/?help=ppr" onclick="return openRtpsHelpModal('ppr', event)" title="Помощь по модулю График ППР" aria-label="Помощь">?</a>
           <a class="home-link" href="/" onclick="return requestHomeClick(event)">На главную</a>
           {{TOOLBAR}}
         </div>
@@ -164,5 +164,6 @@
   </div>
 <script src="{{APP_PREFIX}}/static/jszip.min.js"></script>
 <script src="{{APP_PREFIX}}/static/script.js?v={{APP_VERSION}}"></script>
+  <script src="/help-modal.js"></script>
 </body>
 </html>

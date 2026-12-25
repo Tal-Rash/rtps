@@ -26,7 +26,7 @@
           <h1>Обучение</h1>
         </div>
         <div class="controls">
-          <a class="home-link" href="{{MAIN_SITE_URL}}/?help=edu" onclick="return handleHomeClick(event)" title="Помощь по модулю Обучение" aria-label="Помощь">?</a>
+          <a class="home-link" href="/?help=edu" onclick="return openRtpsHelpModal('edu', event)" title="Помощь по модулю Обучение" aria-label="Помощь">?</a>
           <a class="home-link" href="{{MAIN_SITE_URL}}/" onclick="return handleHomeClick(event)">На главную</a>
           <div class="toolbar">
             <label class="toggle-dismissed-label" id="toggleDismissedWrapper"
@@ -155,6 +155,7 @@
   </div>
 
   <script src="{{APP_PREFIX}}/static/script.js?v={{APP_VERSION}}"></script>
+  <script src="/help-modal.js"></script>
 </body>
 
 </html>

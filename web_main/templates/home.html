@@ -5,7 +5,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Участок РТПС</title>
+  <script>
+    // Встроенный режим окна «Помощь» поверх другого модуля (?embed=1)
+    if (new URLSearchParams(window.location.search).get('embed') === '1') {
+      document.documentElement.classList.add('help-embed-mode');
+    }
+  </script>
   <style>
+    /* Встроенный режим окна помощи внутри iframe поверх модуля */
+    html.help-embed-mode,
+    html.help-embed-mode body {
+      background: transparent !important;
+      overflow: hidden !important;
+    }
+
+    html.help-embed-mode body > :not(#helpModal) {
+      display: none !important;
+    }
+
+    html.help-embed-mode #helpModal {
+      background: transparent !important;
+      backdrop-filter: none !important;
+    }
     :root {
       --line: #d9e2ef;
       --text: #102033;
@@ -1795,6 +1816,10 @@
     function closeHelpModal() {
       const modal = document.getElementById('helpModal');
       if (modal) modal.style.display = 'none';
+      // В режиме встроенного окна уведомляем родительский модуль о закрытии
+      if (document.documentElement.classList.contains('help-embed-mode') && window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'rtps-close-help' }, '*');
+      }
     }
 
     // Закрытие при клике по затемнённому фону
@@ -1874,11 +1899,20 @@
     (function openHelpFromQuery() {
       const params = new URLSearchParams(window.location.search);
       const helpSec = params.get('help');
+      const isEmbed = params.get('embed') === '1';
+      if (isEmbed) {
+        // Поддержка повторного открытия нужного раздела из родительского модуля
+        window.addEventListener('message', function (ev) {
+          if (ev && ev.data && ev.data.type === 'rtps-open-help') {
+            openHelpModal(ev.data.section || 'access');
+          }
+        });
+      }
       if (!helpSec) return;
       const targetBtn = document.querySelector(`#helpSidebar .help-nav-btn[data-help-sec="${helpSec}"]`);
       if (targetBtn) {
         openHelpModal(helpSec);
-        if (window.history && typeof window.history.replaceState === 'function') {
+        if (!isEmbed && window.history && typeof window.history.replaceState === 'function') {
           params.delete('help');
           const qs = params.toString();
           const cleanUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
