@@ -28,6 +28,7 @@ try:
     )
     from .storage import (
         conn,
+        fetch_employees_for_year,
         load_system_dates,
         text,
     )
@@ -39,6 +40,7 @@ except (ImportError, ValueError):
     )
     from storage import (
         conn,
+        fetch_employees_for_year,
         load_system_dates,
         text,
     )
@@ -206,8 +208,9 @@ def build_summary_html(year: int, month: int, report_type: str) -> str:
     with DB_LOCK, conn() as connection:
         cur = connection.cursor()
 
-        emp_rows = cur.execute("SELECT DISTINCT name FROM employees WHERE y=? AND name != ''", (year,)).fetchall()
-        employees = sorted(list(set(row["name"] for row in emp_rows)))
+        emp_rows = [row for row in fetch_employees_for_year(cur, year) if text(row["name"]).strip()]
+        tab_to_name = {text(row["tab_num"]): text(row["name"]) for row in emp_rows if text(row["tab_num"])}
+        employees = sorted(list(set(text(row["name"]) for row in emp_rows)))
         result = {emp: 0 for emp in employees}
 
         sys_dates = load_system_dates(year)
@@ -218,12 +221,12 @@ def build_summary_html(year: int, month: int, report_type: str) -> str:
         month_map = {name: i + 1 for i, name in enumerate(months_names)}
 
         if codes == ["WORK_WEEKEND"]:
+            # Выбираем записи табеля за год и сопоставляем с ФИО по табельному номеру
             ts_rows = cur.execute(
                 """
-                SELECT e.name, t.v, t.m, t.c
-                FROM timesheet t
-                JOIN employees e ON t.tab_num = e.tab_num AND t.y = e.y
-                WHERE t.y=? AND t.v != ''
+                SELECT tab_num, v, m, c
+                FROM timesheet
+                WHERE y=? AND v != ''
                 """,
                 (year,),
             ).fetchall()
@@ -231,7 +234,9 @@ def build_summary_html(year: int, month: int, report_type: str) -> str:
             ignore_codes = {"В", "B", "О", "ДО", "К", "У", "Б", "БН", "ОВ"}
 
             for row in ts_rows:
-                name = row["name"]
+                name = tab_to_name.get(text(row["tab_num"]))
+                if not name:
+                    continue
                 v = str(row["v"]).strip().upper()
                 if not v or v in ignore_codes:
                     continue
@@ -255,23 +260,25 @@ def build_summary_html(year: int, month: int, report_type: str) -> str:
                         result[name] += 1
         else:
             placeholders = ",".join(["?"] * len(codes))
+            # Выбираем записи табеля за год и сопоставляем с ФИО через актуальный справочник сотрудников
             query = f"""
-                SELECT e.name, t.v, t.m, t.c
-                FROM timesheet t
-                JOIN employees e ON t.tab_num = e.tab_num AND t.y = e.y
-                WHERE t.y=? AND t.v IN ({placeholders})
+                SELECT tab_num, v, m, c
+                FROM timesheet
+                WHERE y=? AND v IN ({placeholders})
             """
             ts_rows = cur.execute(query, [year] + codes).fetchall()
 
             vacation_days = {}
             if "О" in codes or "ОВ" in codes:
                 vac_rows = cur.execute(
-                    "SELECT e.name, v.c, v.v as val FROM vacations v JOIN employees e ON v.tab_num = e.tab_num AND v.y = e.y WHERE v.y=?",
+                    "SELECT tab_num, c, v as val FROM vacations WHERE y=?",
                     (year,),
                 ).fetchall()
                 emp_vacs = {}
                 for r in vac_rows:
-                    emp_vacs.setdefault(r["name"], {})[int(r["c"])] = r["val"]
+                    emp_name = tab_to_name.get(text(r["tab_num"]))
+                    if emp_name:
+                        emp_vacs.setdefault(emp_name, {})[int(r["c"])] = r["val"]
 
                 def parse_vacation_date(date_str, default_year):
                     if not date_str:
@@ -309,7 +316,9 @@ def build_summary_html(year: int, month: int, report_type: str) -> str:
                             pass
 
             for row in ts_rows:
-                name = row["name"]
+                name = tab_to_name.get(text(row["tab_num"]))
+                if not name:
+                    continue
                 v = row["v"]
                 m_str = row["m"]
                 d = row["c"]
@@ -457,10 +466,7 @@ def build_milk_report_excel(year: int, month: int, report_type: str) -> tuple[st
         with DB_LOCK, conn() as connection:
             cur = connection.cursor()
 
-            emp_rows = cur.execute(
-                "SELECT pos, name, tab_num, milk, milk_issue, full_name, milk_note, hire_date, exclude_date FROM employees WHERE y=? AND name != '' ORDER BY rowid",
-                (year,),
-            ).fetchall()
+            emp_rows = [r for r in fetch_employees_for_year(cur, year) if text(r["name"]).strip()]
 
             m_comp_set = set()
             m_issue_set = set()
@@ -705,10 +711,7 @@ def build_milk_details_html(year: int, month: int, report_type: str) -> str:
 
     with DB_LOCK, conn() as connection:
         cur = connection.cursor()
-        emp_rows = cur.execute(
-            "SELECT pos, name, tab_num, milk, milk_issue, full_name, milk_note, hire_date, exclude_date FROM employees WHERE y=? AND name != '' ORDER BY rowid",
-            (year,),
-        ).fetchall()
+        emp_rows = [r for r in fetch_employees_for_year(cur, year) if text(r["name"]).strip()]
 
         m_comp_set = {str(r["name"]).upper() for r in emp_rows if r["milk"]}
         m_issue_set = {str(r["name"]).upper() for r in emp_rows if r["milk_issue"]}

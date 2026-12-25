@@ -175,6 +175,35 @@ def load_system_dates(year: int) -> dict[str, list[tuple[int, int]]]:
     }
 
 
+def fetch_employees_for_year(cur: sqlite3.Cursor, year: int) -> list[sqlite3.Row]:
+    """Загрузка списка сотрудников за указанный год с резервным переходом на ближайший доступный год."""
+    query = (
+        "SELECT pos, name, tab_num, milk, milk_issue, full_name, milk_note, "
+        "is_excluded, hire_date, exclude_date, vacation_days "
+        "FROM employees WHERE y=? ORDER BY rowid"
+    )
+    emp_rows = cur.execute(query, (year,)).fetchall()
+    if emp_rows:
+        return emp_rows
+
+    # Если за выбранный год записей нет, берем последний доступный год до запрошенного (например, 2027 -> 2026)
+    fallback_row = cur.execute(
+        "SELECT MAX(y) AS y FROM employees WHERE y <= ?",
+        (year,),
+    ).fetchone()
+    fallback_year = fallback_row["y"] if fallback_row and fallback_row["y"] is not None else None
+
+    # Если и более ранних лет нет (например, открыт 2025 при наличии только 2026), берем ближайший последующий год
+    if fallback_year is None:
+        fallback_row = cur.execute("SELECT MIN(y) AS y FROM employees").fetchone()
+        fallback_year = fallback_row["y"] if fallback_row and fallback_row["y"] is not None else None
+
+    if fallback_year is None:
+        return []
+
+    return cur.execute(query, (fallback_year,)).fetchall()
+
+
 def load_state(year: int, month: int) -> dict:
     """Загрузка полного состояния табеля за указанный год и месяц."""
     with DB_LOCK, conn() as connection:
@@ -205,10 +234,7 @@ def load_state(year: int, month: int) -> dict:
 
         employees = []
         try:
-            emp_rows = cur.execute(
-                "SELECT pos, name, tab_num, milk, milk_issue, full_name, milk_note, is_excluded, hire_date, exclude_date, vacation_days FROM employees WHERE y=? ORDER BY rowid",
-                (year,),
-            ).fetchall()
+            emp_rows = fetch_employees_for_year(cur, year)
             for idx, r in enumerate(emp_rows, start=1):
                 raw_tab = text(r["tab_num"])
                 num_part = idx
