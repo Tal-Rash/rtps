@@ -289,26 +289,53 @@ def load_state(year: int, month: int) -> dict:
         except Exception:
             pass
 
-        # Загружаем отпуска из модуля «График отпусков» (включая переходящие с прошлого года)
+        # Загружаем отпуска из модуля «График отпусков» (включая переходящие с прошлого года);
+        # если в vacations_schedule за год пусто — берем активную версию из vacation_versions (is_active = 1)
         schedule_vacations: dict[str, list[dict]] = {}
         try:
-            sched_rows = cur.execute(
-                "SELECT tab_num, name, vacations_json FROM vacations_schedule WHERE y IN (?, ?)",
-                (year - 1, year),
-            ).fetchall()
-            for r in sched_rows:
-                try:
-                    v_list = json.loads(r["vacations_json"] or "[]")
-                except Exception:
-                    v_list = []
-                if not isinstance(v_list, list):
-                    continue
-                t_key = text(r["tab_num"])
-                n_key = text(r["name"])
-                if t_key:
-                    schedule_vacations.setdefault(t_key, []).extend(v_list)
-                if n_key and n_key != t_key:
-                    schedule_vacations.setdefault(n_key, []).extend(v_list)
+            for target_y in (year - 1, year):
+                sched_rows = cur.execute(
+                    "SELECT tab_num, name, vacations_json FROM vacations_schedule WHERE y=?",
+                    (target_y,),
+                ).fetchall()
+                if sched_rows:
+                    for r in sched_rows:
+                        try:
+                            v_list = json.loads(r["vacations_json"] or "[]")
+                        except Exception:
+                            v_list = []
+                        if not isinstance(v_list, list):
+                            continue
+                        t_key = text(r["tab_num"]).strip()
+                        n_key = text(r["name"]).strip()
+                        if t_key:
+                            schedule_vacations.setdefault(t_key, []).extend(v_list)
+                        # Ключ по имени добавляем только если нет ID-табельного, чтобы исключить перепутывание сотрудников
+                        if n_key and (not t_key or not t_key.startswith("ID_")) and n_key != t_key:
+                            schedule_vacations.setdefault(n_key, []).extend(v_list)
+                else:
+                    ver_row = cur.execute(
+                        "SELECT data_json FROM vacation_versions WHERE y=? AND COALESCE(is_active, 0) = 1 ORDER BY id DESC LIMIT 1",
+                        (target_y,),
+                    ).fetchone()
+                    if ver_row and ver_row["data_json"]:
+                        try:
+                            ver_data = json.loads(ver_row["data_json"] or "[]")
+                        except Exception:
+                            ver_data = []
+                        if isinstance(ver_data, list):
+                            for item in ver_data:
+                                if not isinstance(item, dict):
+                                    continue
+                                v_list = item.get("vacations") or []
+                                if not isinstance(v_list, list):
+                                    continue
+                                t_key = text(item.get("tab_num")).strip()
+                                n_key = text(item.get("name")).strip()
+                                if t_key:
+                                    schedule_vacations.setdefault(t_key, []).extend(v_list)
+                                if n_key and (not t_key or not t_key.startswith("ID_")) and n_key != t_key:
+                                    schedule_vacations.setdefault(n_key, []).extend(v_list)
         except Exception:
             pass
 

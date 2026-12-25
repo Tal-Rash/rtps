@@ -342,34 +342,56 @@ def load_vacations(year: int = 2026) -> list[dict]:
 
         employees = [dict(r) for r in emp_rows]
 
-        vac_rows = cur.execute(
-            "SELECT tab_num, name, vacations_json FROM vacations_schedule WHERE y=?",
-            (year,)
-        ).fetchall()
-        for v_row in vac_rows:
-            try:
-                v_list = json.loads(v_row["vacations_json"] or "[]")
-            except Exception:
-                v_list = []
-            if v_row["tab_num"]:
-                saved_vacations[str(v_row["tab_num"])] = v_list
-            if v_row["name"]:
-                saved_vacations[str(v_row["name"])] = v_list
+        # Вспомогательная загрузка отпусков за год: сначала из vacations_schedule,
+        # а если там пусто — из активной версии в vacation_versions (is_active = 1)
+        def _load_schedule_or_active_version(target_y: int) -> dict[str, list]:
+            mapping: dict[str, list] = {}
+            rows = cur.execute(
+                "SELECT tab_num, name, vacations_json FROM vacations_schedule WHERE y=?",
+                (target_y,)
+            ).fetchall()
+            if rows:
+                for v_row in rows:
+                    try:
+                        v_list = json.loads(v_row["vacations_json"] or "[]")
+                    except Exception:
+                        v_list = []
+                    if not isinstance(v_list, list):
+                        continue
+                    t_key = str(v_row["tab_num"] or "").strip()
+                    n_key = str(v_row["name"] or "").strip()
+                    if t_key:
+                        mapping[t_key] = v_list
+                    if n_key and (not t_key or not t_key.startswith("ID_")):
+                        mapping[n_key] = v_list
+                return mapping
 
-        prev_vac_rows = cur.execute(
-            "SELECT tab_num, name, vacations_json FROM vacations_schedule WHERE y=?",
-            (year - 1,)
-        ).fetchall()
-        prev_saved_vacations = {}
-        for p_row in prev_vac_rows:
-            try:
-                p_list = json.loads(p_row["vacations_json"] or "[]")
-            except Exception:
-                p_list = []
-            if p_row["tab_num"]:
-                prev_saved_vacations[str(p_row["tab_num"])] = p_list
-            if p_row["name"]:
-                prev_saved_vacations[str(p_row["name"])] = p_list
+            ver_row = cur.execute(
+                "SELECT data_json FROM vacation_versions WHERE y=? AND COALESCE(is_active, 0) = 1 ORDER BY id DESC LIMIT 1",
+                (target_y,)
+            ).fetchone()
+            if ver_row and ver_row["data_json"]:
+                try:
+                    ver_data = json.loads(ver_row["data_json"] or "[]")
+                except Exception:
+                    ver_data = []
+                if isinstance(ver_data, list):
+                    for item in ver_data:
+                        if not isinstance(item, dict):
+                            continue
+                        v_list = item.get("vacations") or []
+                        if not isinstance(v_list, list):
+                            continue
+                        t_key = str(item.get("tab_num") or "").strip()
+                        n_key = str(item.get("name") or "").strip()
+                        if t_key:
+                            mapping[t_key] = v_list
+                        if n_key and (not t_key or not t_key.startswith("ID_")):
+                            mapping[n_key] = v_list
+            return mapping
+
+        saved_vacations = _load_schedule_or_active_version(year)
+        prev_saved_vacations = _load_schedule_or_active_version(year - 1)
 
         # Query vacations_archive for current year (year) and previous year (year - 1)
         archive_rows = cur.execute(
@@ -1114,7 +1136,11 @@ def import_archive_file(contents: bytes, mode: str = "append") -> dict:
                 if mode == "append":
                     existing_rows.append(item)
 
-            cur.execute("DELETE FROM vacations_schedule")
+            # Очищаем в vacations_schedule только импортированные годы, чтобы не затирать графики на другие годы (например, 2027)
+            imported_years = sorted({int(it["y"]) for it in imported_items if it.get("y")})
+            if imported_years:
+                placeholders = ",".join(["?"] * len(imported_years))
+                cur.execute(f"DELETE FROM vacations_schedule WHERE y IN ({placeholders})", imported_years)
     return {"status": "success", "imported_count": inserted_count, "skipped_count": skipped_count}
 
 def load_versions(year: int = 2026) -> list[dict]:
