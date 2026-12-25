@@ -404,7 +404,7 @@
         <a class="home-link" href="{{MAIN_SITE_URL}}/" onclick="return handleHomeClick(event)">На главную</a>
         <button id="cancelBtn" title="Отмена" aria-label="Отмена" onclick="cancelChanges()">↺</button>
         <button id="restoreBtn" title="Вернуть" aria-label="Вернуть" onclick="restoreChanges()">↻</button>
-        <label>Год <select id="year" onchange="handleYearChange(event)"></select></label>
+        <label>Год: <input type="number" id="year" onchange="handleYearChange(event)" min="2000" max="2100" style="width: 80px; padding: 6px; border: 1px solid var(--accent); border-radius: 8px; background: #fff; font: inherit;"></label>
         <button id="saveBtn" onclick="saveAll()">Сохранить</button>
       </div>
     </div>
@@ -552,15 +552,13 @@ let canceledState = null;
   }
 
 function fillYears(){
-  const select = document.getElementById('year');
+  // Устанавливаем текущий год в числовое поле выбора года
+  const input = document.getElementById('year');
   const now = new Date().getFullYear();
-  for(let y = now - 3; y <= now + 5; y++){
-    const opt = document.createElement('option');
-    opt.value = y; opt.textContent = y;
-    if(y === now) opt.selected = true;
-    select.appendChild(opt);
+  if (input) {
+    input.value = String(now);
+    input.onchange = handleYearChange;
   }
-  select.onchange = handleYearChange;
 }
 
 async function loadState(){
@@ -1087,7 +1085,14 @@ function handleHomeClick(event) {
 }
 
 function handleYearChange(event) {
-  const newYear = document.getElementById('year').value;
+  const input = document.getElementById('year');
+  const parsed = parseInt(input ? input.value : '', 10);
+  // Проверяем допустимый диапазон года и при ошибке возвращаем предыдущее значение
+  if (!parsed || parsed < 2000 || parsed > 2100) {
+    if (input && currentLoadedYear) input.value = currentLoadedYear;
+    return;
+  }
+  const newYear = String(parsed);
   checkUnsavedBeforeLeave(async () => {
     currentLoadedYear = newYear;
     await loadState();
