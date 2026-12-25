@@ -536,11 +536,33 @@ function isWarehouseRowChanged(currentRow, savedRow) {
 
 function parseDateDMY(value) {
   const text = String(value ?? "").trim();
-  const match = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  if (!match) return null;
-  const day = Number(match[1]);
-  const month = Number(match[2]);
-  const year = Number(match[3]);
+  if (!text) return null;
+
+  let day = NaN;
+  let month = NaN;
+  let year = NaN;
+
+  // Поддержка форматов ДД.ММ.ГГГГ, ДД.ММ.ГГ, ДДММГГ (251226) и ДДММГГГГ (25122026)
+  const dotMatch = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/);
+  const compact6Match = !dotMatch ? text.match(/^(\d{2})(\d{2})(\d{2})$/) : null;
+  const compact8Match = !dotMatch && !compact6Match ? text.match(/^(\d{2})(\d{2})(\d{4})$/) : null;
+
+  if (dotMatch) {
+    day = Number(dotMatch[1]);
+    month = Number(dotMatch[2]);
+    year = dotMatch[3].length === 2 ? 2000 + Number(dotMatch[3]) : Number(dotMatch[3]);
+  } else if (compact6Match) {
+    day = Number(compact6Match[1]);
+    month = Number(compact6Match[2]);
+    year = 2000 + Number(compact6Match[3]);
+  } else if (compact8Match) {
+    day = Number(compact8Match[1]);
+    month = Number(compact8Match[2]);
+    year = Number(compact8Match[3]);
+  } else {
+    return null;
+  }
+
   const date = new Date(year, month - 1, day);
   if (
     Number.isNaN(date.getTime()) ||
@@ -551,6 +573,14 @@ function parseDateDMY(value) {
     return null;
   }
   return date;
+}
+
+/* Приведение введённой даты (включая 251226 и 25122026) к формату ДД.ММ.ГГГГ */
+function normalizeDateDMY(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  const parsed = parseDateDMY(text);
+  return parsed ? formatDateDMY(parsed) : text;
 }
 
 function formatDateDMY(date) {
@@ -1024,8 +1054,16 @@ function editDeviceSelect(rowIdx, deviceIdx, field, value) {
   markDirty(true);
 }
 
-function editWarehouseCell(rowIdx, colIdx, el) {
-  const val = el.innerText.trim();
+function editWarehouseCell(rowIdx, colIdx, el, isBlur = false) {
+  let val = el.innerText.trim();
+  // По завершении ввода приводим дату поверки / следующей поверки к формату ДД.ММ.ГГГГ
+  if (isBlur && (colIdx === 2 || colIdx === 4)) {
+    const normalized = normalizeDateDMY(val);
+    if (normalized !== val) {
+      val = normalized;
+      el.innerText = val;
+    }
+  }
   setWarehouseCellValue(rowIdx, colIdx, val);
 
   const rowEl = el.closest("tr");
@@ -1241,7 +1279,8 @@ function handleWarehousePaste(event, rowIdx, colIdx) {
       const targetColIdx = startCol + c;
       if (targetColIdx >= 5) break; // Автоматические колонки (местонахождение и дата изменения) не перезаписываются при вставке
       const val = fillSingle ? sourceRow[0] : (sourceRow[c] ?? "");
-      setWarehouseCellValue(targetRowIdx, targetColIdx, String(val).trim());
+      const cleanedVal = (targetColIdx === 2 || targetColIdx === 4) ? normalizeDateDMY(val) : String(val).trim();
+      setWarehouseCellValue(targetRowIdx, targetColIdx, cleanedVal);
     }
     recalcWarehouseNextDate(targetRow);
   }
@@ -1333,13 +1372,13 @@ function render() {
           ${CAN_EDIT ? 'contenteditable="true" spellcheck="false" onfocus="handleWarehouseFocus(' + idx + ', 1, this)" oninput="editWarehouseCell(' + idx + ', 1, this)" onblur="editWarehouseCell(' + idx + ', 1, this)" onclick="handleWarehouseClick(' + idx + ', 1)" onkeydown="handleWarehouseKeydown(event, ' + idx + ', 1)" oncopy="handleWarehouseCopy(event, ' + idx + ', 1)" onpaste="handleWarehousePaste(event, ' + idx + ', 1)"' : ''}>${escapeHtml(row.number)}</td>
       <td class="warehouse-cell${warehouseSelected?.row === idx && warehouseSelected?.col === 2 ? " selected" : ""}"
           data-row="${idx}" data-col="2"
-          ${CAN_EDIT ? 'contenteditable="true" spellcheck="false" onfocus="handleWarehouseFocus(' + idx + ', 2, this)" oninput="editWarehouseCell(' + idx + ', 2, this)" onblur="editWarehouseCell(' + idx + ', 2, this)" onclick="handleWarehouseClick(' + idx + ', 2)" onkeydown="handleWarehouseKeydown(event, ' + idx + ', 2)" oncopy="handleWarehouseCopy(event, ' + idx + ', 2)" onpaste="handleWarehousePaste(event, ' + idx + ', 2)"' : ''}>${escapeHtml(row.verification_date)}</td>
+          ${CAN_EDIT ? 'contenteditable="true" spellcheck="false" onfocus="handleWarehouseFocus(' + idx + ', 2, this)" oninput="editWarehouseCell(' + idx + ', 2, this, false)" onblur="editWarehouseCell(' + idx + ', 2, this, true)" onclick="handleWarehouseClick(' + idx + ', 2)" onkeydown="handleWarehouseKeydown(event, ' + idx + ', 2)" oncopy="handleWarehouseCopy(event, ' + idx + ', 2)" onpaste="handleWarehousePaste(event, ' + idx + ', 2)"' : ''}>${escapeHtml(row.verification_date)}</td>
       <td class="warehouse-cell${warehouseSelected?.row === idx && warehouseSelected?.col === 3 ? " selected" : ""}"
           data-row="${idx}" data-col="3"
           ${CAN_EDIT ? 'contenteditable="true" spellcheck="false" onfocus="handleWarehouseFocus(' + idx + ', 3, this)" oninput="editWarehouseCell(' + idx + ', 3, this)" onblur="editWarehouseCell(' + idx + ', 3, this)" onclick="handleWarehouseClick(' + idx + ', 3)" onkeydown="handleWarehouseKeydown(event, ' + idx + ', 3)" oncopy="handleWarehouseCopy(event, ' + idx + ', 3)" onpaste="handleWarehousePaste(event, ' + idx + ', 3)"' : ''}>${escapeHtml(row.periodicity)}</td>
       <td class="warehouse-cell${warehouseSelected?.row === idx && warehouseSelected?.col === 4 ? " selected" : ""}"
           data-row="${idx}" data-col="4"
-          ${CAN_EDIT ? 'contenteditable="true" spellcheck="false" onfocus="handleWarehouseFocus(' + idx + ', 4, this)" oninput="editWarehouseCell(' + idx + ', 4, this)" onblur="editWarehouseCell(' + idx + ', 4, this)" onclick="handleWarehouseClick(' + idx + ', 4)" onkeydown="handleWarehouseKeydown(event, ' + idx + ', 4)" oncopy="handleWarehouseCopy(event, ' + idx + ', 4)" onpaste="handleWarehousePaste(event, ' + idx + ', 4)"' : ''}>${escapeHtml(row.next_verification_date)}</td>
+          ${CAN_EDIT ? 'contenteditable="true" spellcheck="false" onfocus="handleWarehouseFocus(' + idx + ', 4, this)" oninput="editWarehouseCell(' + idx + ', 4, this, false)" onblur="editWarehouseCell(' + idx + ', 4, this, true)" onclick="handleWarehouseClick(' + idx + ', 4)" onkeydown="handleWarehouseKeydown(event, ' + idx + ', 4)" oncopy="handleWarehouseCopy(event, ' + idx + ', 4)" onpaste="handleWarehousePaste(event, ' + idx + ', 4)"' : ''}>${escapeHtml(row.next_verification_date)}</td>
       <td class="warehouse-auto" data-row="${idx}" data-col="5">
         <div class="warehouse-auto-value">${escapeHtml(row.location || "Депо")}</div>
       </td>
