@@ -155,6 +155,8 @@ async function resolveLeaveChoice(choice){
   if (choice === 'cancel' || choice === false && choice !== 'discard') {
     pendingLeaveAction = null;
     closeLeaveModal();
+    // Возвращаем в поле года текущее загруженное значение при отмене перехода
+    ensureYearOptions();
     return;
   }
   const action = pendingLeaveAction;
@@ -850,18 +852,11 @@ function isWeekend(year, month, day){
   return wd === 0 || wd === 6;
 }
 function ensureYearOptions(){
-  const select = document.getElementById('yearInput');
-  if (!select) return;
+  // Синхронизируем числовое поле года с текущим состоянием
+  const input = document.getElementById('yearInput');
+  if (!input) return;
   const selectedYear = Number(appState.year) || new Date().getFullYear();
-  const selected = String(selectedYear);
-  const current = new Date().getFullYear();
-  const minYear = Math.min(2020, selectedYear - 2, current - 2);
-  const maxYear = Math.max(2100, selectedYear + 2, current + 2);
-  const options = [];
-  for (let y=minYear; y<=maxYear; y++) {
-    options.push(`<option value="${y}" ${String(y)===selected ? 'selected' : ''}>${y}</option>`);
-  }
-  select.innerHTML = options.join('');
+  input.value = String(selectedYear);
 }
 function render(){
   try {
@@ -3278,8 +3273,12 @@ async function loadYear(year){
   render();
 }
 async function loadYearFromInput(){
-  const year = parseInt(document.getElementById('yearInput').value, 10);
-  if (!year) return;
+  const input = document.getElementById('yearInput');
+  const year = parseInt(input ? input.value : '', 10);
+  if (!year || year < 2000 || year > 2100) {
+    ensureYearOptions();
+    return;
+  }
   promptLeave('Есть несохранённые изменения. Сохранить перед открытием другого года?', () => loadYear(year));
 }
 function requestHomeClick(event){

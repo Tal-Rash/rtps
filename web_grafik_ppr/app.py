@@ -175,14 +175,14 @@ EDIT_TOOLBAR = """
         <button id="delTopRowBtn" type="button" onclick="handleTopDeleteRow()">- строку</button>
         <button id="cancelButton" type="button" title="Отмена" aria-label="Отмена" onclick="cancelChanges()">↺</button>
         <button id="restoreButton" type="button" title="Вернуть" aria-label="Вернуть" onclick="restoreChanges()">↻</button>
-        <label>Год <select id="yearInput" onchange="loadYearFromInput()"></select></label>
+        <label>Год: <input type="number" id="yearInput" onchange="loadYearFromInput()" min="2000" max="2100" style="width:80px; padding: 6px;"></label>
         <button id="saveButton" onclick="saveState()">Сохранить</button>
       </div>
 """
 
 READONLY_TOOLBAR = """
       <div class="toolbar">
-        <label>Год <select id="yearInput" onchange="loadYearFromInput()"></select></label>
+        <label>Год: <input type="number" id="yearInput" onchange="loadYearFromInput()" min="2000" max="2100" style="width:80px; padding: 6px;"></label>
       </div>
 """
 
