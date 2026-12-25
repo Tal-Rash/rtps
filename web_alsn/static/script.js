@@ -542,15 +542,15 @@ function parseDateDMY(value) {
   let month = NaN;
   let year = NaN;
 
-  // Поддержка форматов ДД.ММ.ГГГГ, ДД.ММ.ГГ, ДДММГГ (251226) и ДДММГГГГ (25122026)
-  const dotMatch = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/);
-  const compact6Match = !dotMatch ? text.match(/^(\d{2})(\d{2})(\d{2})$/) : null;
-  const compact8Match = !dotMatch && !compact6Match ? text.match(/^(\d{2})(\d{2})(\d{4})$/) : null;
+  // Поддержка форматов ДД.ММ.ГГГГ, ДД/ММ/ГГГГ, ДД-ММ-ГГГГ (с 2- или 4-значным годом), а также ДДММГГ (251226) и ДДММГГГГ (25122026)
+  const sepMatch = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+  const compact6Match = !sepMatch ? text.match(/^(\d{2})(\d{2})(\d{2})$/) : null;
+  const compact8Match = !sepMatch && !compact6Match ? text.match(/^(\d{2})(\d{2})(\d{4})$/) : null;
 
-  if (dotMatch) {
-    day = Number(dotMatch[1]);
-    month = Number(dotMatch[2]);
-    year = dotMatch[3].length === 2 ? 2000 + Number(dotMatch[3]) : Number(dotMatch[3]);
+  if (sepMatch) {
+    day = Number(sepMatch[1]);
+    month = Number(sepMatch[2]);
+    year = sepMatch[3].length === 2 ? 2000 + Number(sepMatch[3]) : Number(sepMatch[3]);
   } else if (compact6Match) {
     day = Number(compact6Match[1]);
     month = Number(compact6Match[2]);
