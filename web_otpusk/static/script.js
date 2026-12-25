@@ -478,7 +478,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (yearSelect) {
         yearSelect.addEventListener('change', (e) => {
-            const newYear = parseInt(e.target.value) || 2026;
+            const newYear = parseInt(e.target.value, 10);
+            // Проверяем корректность введённого года и при ошибке возвращаем текущий
+            if (!newYear || newYear < 2000 || newYear > 2100) {
+                yearSelect.value = currentYear;
+                return;
+            }
             checkUnsavedBeforeLeave(() => {
                 currentYear = newYear;
                 months = getMonthsList(currentYear);

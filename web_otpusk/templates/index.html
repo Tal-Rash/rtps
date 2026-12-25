@@ -30,15 +30,7 @@
                     {% endif %}
                     <div class="year-selector">
                         <label for="yearSelect"><strong>Год:</strong></label>
-                        <select id="yearSelect" class="year-select">
-                            <option value="2024">2024</option>
-                            <option value="2025">2025</option>
-                            <option value="2026" selected>2026</option>
-                            <option value="2027">2027</option>
-                            <option value="2028">2028</option>
-                            <option value="2029">2029</option>
-                            <option value="2030">2030</option>
-                        </select>
+                        <input type="number" id="yearSelect" class="year-select" value="2026" min="2000" max="2100" style="width: 80px;">
                     </div>
                     {% if CAN_EDIT == "true" %}
                     <button id="saveBtn" type="button">Сохранить</button>
