@@ -173,7 +173,8 @@ button.primary:hover, #saveBtn.primary:hover {
 }
 
 .loc-card {
-  flex: 0 0 300px;
+  /* Карточки равномерно заполняют ширину панели для одинаковых отступов слева и справа, но не сжимаются меньше 300px */
+  flex: 1 0 300px;
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: #fff;
