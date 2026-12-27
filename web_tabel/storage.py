@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from typing import Generator
@@ -305,48 +306,146 @@ def load_state(year: int, month: int) -> dict:
         except Exception:
             pass
 
-        # Загружаем отпуска из модуля «График отпусков» строго по ID сотрудника (ID_XXX);
-        # если в vacations_schedule за год пусто — берем активную версию из vacation_versions (is_active = 1)
-        schedule_vacations: dict[str, list[dict]] = {}
-        try:
-            for target_y in (year - 1, year):
+        # Вспомогательное приведение даты (YYYY-MM-DD или DD.MM.YYYY) к ISO-формату YYYY-MM-DD
+        def _to_iso_date(raw_val: str) -> str:
+            s_val = text(raw_val).strip()
+            if not s_val:
+                return ""
+            m_iso = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})", s_val)
+            if m_iso:
+                return f"{int(m_iso.group(1)):04d}-{int(m_iso.group(2)):02d}-{int(m_iso.group(3)):02d}"
+            m_ru = re.match(r"^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$", s_val)
+            if m_ru:
+                d_num, m_num, y_num = int(m_ru.group(1)), int(m_ru.group(2)), int(m_ru.group(3))
+                if y_num < 100:
+                    y_num += 2000
+                return f"{y_num:04d}-{m_num:02d}-{d_num:02d}"
+            return ""
+
+        # Загружаем отпуска за год по ID сотрудника с приоритетом:
+        # 1) vacations_schedule, 2) активная версия vacation_versions, 3) vacations_archive, 4) таблица vacations (опционально)
+        def _load_year_vacations(target_y: int, include_manual_table: bool = False) -> dict[str, list[dict]]:
+            by_emp: dict[str, list[dict]] = {}
+
+            # 1. Таблица vacations_schedule (текущий график отпусков)
+            try:
                 sched_rows = cur.execute(
                     "SELECT tab_num, name, vacations_json FROM vacations_schedule WHERE y=?",
                     (target_y,),
                 ).fetchall()
-                if sched_rows:
-                    for r in sched_rows:
-                        try:
-                            v_list = json.loads(r["vacations_json"] or "[]")
-                        except Exception:
-                            v_list = []
-                        if not isinstance(v_list, list):
-                            continue
-                        emp_id = _canonical_emp_id(r["tab_num"], r["name"])
-                        if emp_id:
-                            schedule_vacations.setdefault(emp_id, []).extend(v_list)
-                else:
-                    ver_row = cur.execute(
-                        "SELECT data_json FROM vacation_versions WHERE y=? AND COALESCE(is_active, 0) = 1 ORDER BY id DESC LIMIT 1",
+                for r in sched_rows:
+                    try:
+                        v_list = json.loads(r["vacations_json"] or "[]")
+                    except Exception:
+                        v_list = []
+                    if not isinstance(v_list, list) or not v_list:
+                        continue
+                    emp_id = _canonical_emp_id(r["tab_num"], r["name"])
+                    if emp_id:
+                        by_emp.setdefault(emp_id, []).extend(v_list)
+            except Exception:
+                pass
+
+            # 2. Активная версия в vacation_versions (для сотрудников, которых нет в vacations_schedule)
+            try:
+                ver_row = cur.execute(
+                    "SELECT data_json FROM vacation_versions WHERE y=? AND COALESCE(is_active, 0) = 1 ORDER BY id DESC LIMIT 1",
+                    (target_y,),
+                ).fetchone()
+                if ver_row and ver_row["data_json"]:
+                    ver_data = json.loads(ver_row["data_json"] or "[]")
+                    if isinstance(ver_data, list):
+                        for item in ver_data:
+                            if not isinstance(item, dict):
+                                continue
+                            v_list = item.get("vacations") or []
+                            if not isinstance(v_list, list) or not v_list:
+                                continue
+                            emp_id = _canonical_emp_id(item.get("tab_num"), item.get("name"))
+                            if emp_id and emp_id not in by_emp:
+                                by_emp[emp_id] = list(v_list)
+            except Exception:
+                pass
+
+            # 3. Архив фактических отпусков vacations_archive (для сотрудников без записей в графике)
+            try:
+                arc_rows = cur.execute(
+                    "SELECT tab_num, name, start_date, end_date, days FROM vacations_archive WHERE y=?",
+                    (target_y,),
+                ).fetchall()
+                arc_by_emp: dict[str, list[dict]] = {}
+                for r in arc_rows:
+                    s_iso = _to_iso_date(r["start_date"])
+                    e_iso = _to_iso_date(r["end_date"])
+                    if not s_iso or not e_iso:
+                        continue
+                    emp_id = _canonical_emp_id(r["tab_num"], r["name"])
+                    if emp_id:
+                        arc_by_emp.setdefault(emp_id, []).append(
+                            {"start": s_iso, "end": e_iso, "days": int(r["days"] or 0)}
+                        )
+                for emp_id, v_list in arc_by_emp.items():
+                    if emp_id not in by_emp:
+                        by_emp[emp_id] = v_list
+            except Exception:
+                pass
+
+            # 4. Вкладка «Отпуска» табеля (таблица vacations) — используется как резерв для переходящих отпусков прошлого года
+            if include_manual_table:
+                try:
+                    man_rows = cur.execute(
+                        "SELECT tab_num, c, v FROM vacations WHERE y=?",
                         (target_y,),
-                    ).fetchone()
-                    if ver_row and ver_row["data_json"]:
-                        try:
-                            ver_data = json.loads(ver_row["data_json"] or "[]")
-                        except Exception:
-                            ver_data = []
-                        if isinstance(ver_data, list):
-                            for item in ver_data:
-                                if not isinstance(item, dict):
-                                    continue
-                                v_list = item.get("vacations") or []
-                                if not isinstance(v_list, list):
-                                    continue
-                                emp_id = _canonical_emp_id(item.get("tab_num"), item.get("name"))
-                                if emp_id:
-                                    schedule_vacations.setdefault(emp_id, []).extend(v_list)
-        except Exception:
-            pass
+                    ).fetchall()
+                    man_cols: dict[str, dict[int, str]] = {}
+                    for r in man_rows:
+                        emp_id = _canonical_emp_id(r["tab_num"], "")
+                        if emp_id:
+                            man_cols.setdefault(emp_id, {})[int(r["c"])] = text(r["v"])
+                    for emp_id, cols_map in man_cols.items():
+                        if emp_id in by_emp:
+                            continue
+                        v_list: list[dict] = []
+                        for c_start, c_end, c_days in ((1, 2, 3), (5, 6, 7), (9, 10, 11)):
+                            s_iso = _to_iso_date(cols_map.get(c_start, ""))
+                            e_iso = _to_iso_date(cols_map.get(c_end, ""))
+                            if s_iso and e_iso:
+                                try:
+                                    d_cnt = int(cols_map.get(c_days, "0") or 0)
+                                except ValueError:
+                                    d_cnt = 0
+                                v_list.append({"start": s_iso, "end": e_iso, "days": d_cnt})
+                        if v_list:
+                            by_emp[emp_id] = v_list
+                except Exception:
+                    pass
+
+            return by_emp
+
+        # Отпуска текущего года из Графика отпусков / архива
+        schedule_vacations: dict[str, list[dict]] = _load_year_vacations(year, include_manual_table=False)
+
+        # Переходящие отпуска с прошлого года (оканчивающиеся в текущем году, например декабрь 2026 -> январь 2027)
+        carryover_vacations: dict[str, list[dict]] = {}
+        year_start_iso = f"{year:04d}-01-01"
+        prev_year_vacs = _load_year_vacations(year - 1, include_manual_table=True)
+        for emp_id, v_list in prev_year_vacs.items():
+            seen_periods: set[tuple[str, str]] = set()
+            carried: list[dict] = []
+            for vac in v_list:
+                if not isinstance(vac, dict):
+                    continue
+                s_iso = _to_iso_date(vac.get("start", ""))
+                e_iso = _to_iso_date(vac.get("end", ""))
+                if not s_iso or not e_iso:
+                    continue
+                if e_iso >= year_start_iso:
+                    key = (s_iso, e_iso)
+                    if key not in seen_periods:
+                        seen_periods.add(key)
+                        carried.append({"start": s_iso, "end": e_iso, "days": int(vac.get("days") or 0)})
+            if carried:
+                carryover_vacations[emp_id] = carried
 
         # Загружаем больничные дни ('Б', 'БН') за весь год для продления отпусков между месяцами
         sick_days: dict[str, list[str]] = {}
@@ -388,6 +487,7 @@ def load_state(year: int, month: int) -> dict:
         "timesheet": timesheet,
         "vacations": vacations,
         "schedule_vacations": schedule_vacations,
+        "carryover_vacations": carryover_vacations,
         "sick_days": sick_days,
         "ts_norms_data": ts_norms_data,
         "month_hint": month_hint,
@@ -417,7 +517,16 @@ def save_state(payload: dict) -> dict:
                             continue
                         for c, v in row_data.items():
                             if v:
-                                insert_ts.append((year, m_str, str(tab_num), int(c), str(v)))
+                                # После числа в ячейке табеля разрешается только буква М (убираем Э и другие символы)
+                                cleaned = str(v).strip()
+                                num_match = re.match(r"^(\d+(?:[.,]\d*)?)(.*)$", cleaned)
+                                if num_match:
+                                    num_part = num_match.group(1).replace(".", ",")
+                                    suffix = num_match.group(2)
+                                    m_match = re.match(r"^\s*([МмMm])", suffix) if suffix else None
+                                    cleaned = f"{num_part}{m_match.group(1)}" if m_match else num_part
+                                if cleaned:
+                                    insert_ts.append((year, m_str, str(tab_num), int(c), cleaned))
                 cur.executemany("INSERT INTO timesheet(y, m, tab_num, c, v) VALUES(?,?,?,?,?)", insert_ts)
 
             if employees is not None:

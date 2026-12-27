@@ -482,6 +482,23 @@ function normalizeDecimalDots(val) {
 }
 
 /**
+ * Нормализует значение ячейки дня табеля:
+ * - заменяет десятичную точку на запятую в дробных числах;
+ * - после числа разрешает добавлять только букву М (запрещает Э и любые другие символы).
+ */
+function normalizeDayCellValue(val) {
+  const normalized = normalizeDecimalDots(val);
+  const match = normalized.match(/^(\d+(?:[.,]\d*)?)(.*)$/);
+  if (!match) return normalized;
+  const numPart = match[1].replace('.', ',');
+  const suffix = match[2];
+  if (!suffix) return numPart;
+  // После числа допускается только одна буква М (кириллическая или латинская)
+  const mMatch = suffix.match(/^\s*([МмMm])/);
+  return mMatch ? `${numPart}${mMatch[1]}` : numPart;
+}
+
+/**
  * Обновляет текст в contenteditable-ячейке с сохранением позиции курсора.
  */
 function replaceCellDecimalDotInDom(el, normalized) {
@@ -511,7 +528,7 @@ function replaceCellDecimalDotInDom(el, normalized) {
 function cellEdited(tabNum, c, el) {
   if (!appState.timesheet[tabNum]) appState.timesheet[tabNum] = {};
   const raw = el.innerText.trim();
-  const normalized = normalizeDecimalDots(raw);
+  const normalized = normalizeDayCellValue(raw);
   if (normalized !== raw) {
     replaceCellDecimalDotInDom(el, normalized);
   }
@@ -521,7 +538,7 @@ function cellEdited(tabNum, c, el) {
 
 function cellBlurred(tabNum, c, el) {
   const raw = el.innerText.trim();
-  const normalized = normalizeDecimalDots(raw);
+  const normalized = normalizeDayCellValue(raw);
   if (normalized !== raw) {
     el.innerText = normalized;
     if (!appState.timesheet[tabNum]) appState.timesheet[tabNum] = {};
@@ -1138,25 +1155,33 @@ function applyVacations() {
 
     // Определяем базовые периоды отпуска (приоритет у Графика отпусков; если пусто — берем вкладку Отпуска)
     const periods = [];
+    const seenPeriodKeys = new Set();
+    const pushPeriod = (sDate, eDate) => {
+      if (!sDate || !eDate || eDate < sDate) return;
+      const pKey = `${sDate.getFullYear()}-${sDate.getMonth()}-${sDate.getDate()}_${eDate.getFullYear()}-${eDate.getMonth()}-${eDate.getDate()}`;
+      if (seenPeriodKeys.has(pKey)) return;
+      seenPeriodKeys.add(pKey);
+      periods.push({ sDate, eDate });
+    };
+
+    // Переходящие отпуска с прошлого года (например, декабрь 2026 -> январь 2027) добавляем всегда
+    const carryoverVacs = (appState.carryover_vacations && (appState.carryover_vacations[empId] || appState.carryover_vacations[tabNum])) || [];
+    carryoverVacs.forEach(vac => {
+      if (!vac || !vac.start || !vac.end) return;
+      pushPeriod(parseVacationDate(vac.start, year - 1), parseVacationDate(vac.end, year));
+    });
+
     const yearStr = String(year);
     const prevYearStr = String(year - 1);
     const currentYearSched = schedVacs.filter(v => v && v.start && (String(v.start).startsWith(yearStr) || String(v.end).startsWith(yearStr) || String(v.start).startsWith(prevYearStr)));
     if (currentYearSched.length > 0) {
       currentYearSched.forEach(vac => {
-        const sDate = parseVacationDate(vac.start, year);
-        const eDate = parseVacationDate(vac.end, year);
-        if (sDate && eDate && eDate >= sDate) {
-          periods.push({ sDate, eDate });
-        }
+        pushPeriod(parseVacationDate(vac.start, year), parseVacationDate(vac.end, year));
       });
     } else if (vacData) {
       const cols = [[1,2,3], [5,6,7], [9,10,11]];
       cols.forEach(pair => {
-        const sDate = parseVacationDate(vacData[pair[0]], year);
-        const eDate = parseVacationDate(vacData[pair[1]], year);
-        if (sDate && eDate && eDate >= sDate) {
-          periods.push({ sDate, eDate });
-        }
+        pushPeriod(parseVacationDate(vacData[pair[0]], year), parseVacationDate(vacData[pair[1]], year));
       });
     }
 
@@ -1493,16 +1518,17 @@ document.addEventListener('paste', function(e) {
   if (rows.length === 0) return;
 
   if (rows.length === 1 && rows[0].split('\t').length === 1) {
-    const text = normalizeDecimalDots(rows[0]);
+    const rawText = rows[0];
     if (currentSelectedCells.size > 1) {
       currentSelectedCells.forEach(td => {
         const c = td.querySelector('.cell');
         if (c) {
-          c.innerText = text;
+          c.innerText = c.classList.contains('day-cell') ? normalizeDayCellValue(rawText) : normalizeDecimalDots(rawText);
           c.dispatchEvent(new Event('input', { bubbles: true }));
         }
       });
     } else {
+      const text = cell.classList.contains('day-cell') ? normalizeDayCellValue(rawText) : normalizeDecimalDots(rawText);
       document.execCommand('insertText', false, text);
     }
     return;
@@ -1532,7 +1558,8 @@ document.addEventListener('paste', function(e) {
       
       const targetCell = targetTd.querySelector('.cell[contenteditable="true"]');
       if (targetCell) {
-        targetCell.innerText = normalizeDecimalDots(rowData[j].trim());
+        const trimmed = rowData[j].trim();
+        targetCell.innerText = targetCell.classList.contains('day-cell') ? normalizeDayCellValue(trimmed) : normalizeDecimalDots(trimmed);
         targetCell.dispatchEvent(new Event('input', { bubbles: true }));
       }
     }
