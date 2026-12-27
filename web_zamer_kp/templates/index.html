@@ -104,12 +104,16 @@
             <option value="">Текущие данные</option>
           </select>
         </label>
-        <label>Действовали до
+        <label id="kpValidToWrap" style="display:none">Действовали до
           <input id="kpValidTo" type="date" style="width:160px">
         </label>
-        <button id="kpNewVersionBtn" type="button" onclick="createKpVersion()">Новые данные</button>
+        <button id="kpEditBtn" type="button" onclick="enterKpEditMode()">Исправить текущие</button>
+        <button id="kpNewVersionBtn" type="button" class="primary" onclick="openKpNewVersionModal()">Новые данные</button>
+        <button id="kpSaveBtn" type="button" class="primary" onclick="saveKpEditMode()" style="display:none">Сохранить</button>
+        <button id="kpCancelBtn" type="button" onclick="cancelKpEditMode()" style="display:none">Отмена</button>
         <button id="kpSaveVersionDateBtn" type="button" onclick="saveKpVersionDate()" style="display:none">Сохранить дату</button>
       </div>
+      <div id="kpEditBanner" class="kp-edit-banner" style="display:none"></div>
       <div class="table-shell kp-table-shell">
         <table id="kpTable" class="kp-table" aria-label="КП данные">
           <colgroup id="kpColgroup">
@@ -402,6 +406,35 @@
       <div class="modal-actions">
         <button type="button" onclick="closeArchiveExportDialog()">Отмена</button>
         <button class="primary" type="button" onclick="downloadArchiveExport()">Экспорт</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="kpNewVersionModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="kpNewVersionTitle">
+    <div class="modal" style="max-width:480px;">
+      <div class="modal-head">
+        <h2 id="kpNewVersionTitle">Ввод новых КП данных</h2>
+        <button type="button" title="Закрыть" aria-label="Закрыть" onclick="closeKpNewVersionModal()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+      <p class="kp-modal-desc">Текущие диаметры сохранятся в историю, после чего откроется редактирование новых данных.</p>
+      <div class="kp-modal-field">
+        <label for="kpNewVersionDate">До какой даты действовали старые данные:</label>
+        <input id="kpNewVersionDate" type="date" style="width:180px;">
+      </div>
+      <div class="kp-modal-radios">
+        <label class="kp-modal-radio">
+          <input type="radio" name="kpNewVersionMode" value="keep" checked>
+          <span><strong>Оставить текущие диаметры</strong> — удобно, если меняли 1–2 КП</span>
+        </label>
+        <label class="kp-modal-radio">
+          <input type="radio" name="kpNewVersionMode" value="clear">
+          <span><strong>Очистить диаметры</strong> — полная смена комплекта КП</span>
+        </label>
+      </div>
+      <div id="kpNewVersionStatus" class="status"></div>
+      <div class="modal-actions">
+        <button type="button" onclick="closeKpNewVersionModal()">Отмена</button>
+        <button id="kpNewVersionConfirmBtn" class="primary" type="button" onclick="confirmCreateKpVersion()">Создать и редактировать</button>
       </div>
     </div>
   </div>

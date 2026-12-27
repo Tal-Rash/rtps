@@ -613,6 +613,8 @@ def save_kp_data(payload: dict) -> dict:
 def create_kp_data_version(payload: dict) -> dict:
     locomotive = text(payload.get("locomotive")).strip()
     valid_to = text(payload.get("valid_to")).strip()
+    # Флаг сохранения текущих диаметров в новой версии (удобно при замене 1–2 КП вместо всего комплекта)
+    keep_diameters = bool(payload.get("keep_diameters", True))
     if not locomotive or locomotive == "Все локомотивы":
         return {"error": "Выберите конкретный локомотив."}, 400
     try:
@@ -641,16 +643,17 @@ def create_kp_data_version(payload: dict) -> dict:
                 for row in current_rows
             ],
         )
-        cur.execute("DELETE FROM kp_data WHERE locomotive=?", (locomotive,))
-        new_rows = [
-            (locomotive, int(row["r"]), int(row["c"]), text(row["v"]))
-            for row in current_rows
-            if int(row["c"]) in (0, 1) and text(row["v"]).strip()
-        ]
-        cur.executemany(
-            "INSERT INTO kp_data(locomotive, r, c, v) VALUES(?,?,?,?)",
-            new_rows,
-        )
+        if not keep_diameters:
+            cur.execute("DELETE FROM kp_data WHERE locomotive=?", (locomotive,))
+            new_rows = [
+                (locomotive, int(row["r"]), int(row["c"]), text(row["v"]))
+                for row in current_rows
+                if int(row["c"]) in (0, 1) and text(row["v"]).strip()
+            ]
+            cur.executemany(
+                "INSERT INTO kp_data(locomotive, r, c, v) VALUES(?,?,?,?)",
+                new_rows,
+            )
         conn.commit()
     return load_kp_view(locomotive)
 

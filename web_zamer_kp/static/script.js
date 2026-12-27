@@ -15,6 +15,11 @@ let kpLoading = false;
 let kpSelectedStatus = null;
 let kpVersions = [];
 let kpSelectedVersion = null;
+// Режим редактирования КП данных (по умолчанию таблица защищена от случайной перезаписи)
+let kpEditMode = false;
+let kpDirty = false;
+let kpEditBannerText = '';
+let kpSnapshotBeforeEdit = null;
 let kpSelectionAnchor = null;
 let kpSelectionFocus = null;
 let kpSuppressFocusSelection = false;
@@ -1196,10 +1201,18 @@ function renderKpStatus(textValue){
 }
 function renderKpVersionControls(){
   const select = document.getElementById('kpVersion');
+  const validToWrap = document.getElementById('kpValidToWrap');
   const dateInput = document.getElementById('kpValidTo');
+  const editBtn = document.getElementById('kpEditBtn');
   const newBtn = document.getElementById('kpNewVersionBtn');
+  const saveBtn = document.getElementById('kpSaveBtn');
+  const cancelBtn = document.getElementById('kpCancelBtn');
   const saveDateBtn = document.getElementById('kpSaveVersionDateBtn');
+  const banner = document.getElementById('kpEditBanner');
   const disabled = kpAllMode || !kpSelectedLoco;
+  const isCurrent = !kpSelectedVersion;
+  const isEditing = isCurrent && kpEditMode && CAN_EDIT && !disabled;
+
   if (select) {
     select.innerHTML = [
       '<option value="">Текущие данные</option>',
@@ -1209,19 +1222,43 @@ function renderKpVersionControls(){
       }),
     ].join('');
     select.value = kpSelectedVersion ? String(kpSelectedVersion.id) : '';
-    select.disabled = disabled;
+    select.disabled = disabled || isEditing;
+  }
+  // Поле «Действовали до» показываем только при просмотре сохранённой версии в истории
+  if (validToWrap) {
+    validToWrap.style.display = kpSelectedVersion ? '' : 'none';
   }
   if (dateInput) {
     dateInput.value = kpSelectedVersion?.valid_to || '';
-    dateInput.disabled = disabled;
+    dateInput.disabled = disabled || !CAN_EDIT;
+  }
+  if (editBtn) {
+    editBtn.style.display = (isCurrent && !isEditing && CAN_EDIT) ? '' : 'none';
+    editBtn.disabled = disabled;
   }
   if (newBtn) {
-    newBtn.style.display = kpSelectedVersion ? 'none' : '';
-    newBtn.disabled = disabled || !CAN_EDIT;
+    newBtn.style.display = (isCurrent && !isEditing && CAN_EDIT) ? '' : 'none';
+    newBtn.disabled = disabled;
+  }
+  if (saveBtn) {
+    saveBtn.style.display = isEditing ? '' : 'none';
+    saveBtn.disabled = kpLoading;
+  }
+  if (cancelBtn) {
+    cancelBtn.style.display = isEditing ? '' : 'none';
+    cancelBtn.disabled = kpLoading;
   }
   if (saveDateBtn) {
-    saveDateBtn.style.display = kpSelectedVersion ? '' : 'none';
-    saveDateBtn.disabled = disabled || !CAN_EDIT;
+    saveDateBtn.style.display = (kpSelectedVersion && CAN_EDIT) ? '' : 'none';
+    saveDateBtn.disabled = disabled;
+  }
+  if (banner) {
+    if (isEditing) {
+      banner.textContent = kpEditBannerText || 'Режим редактирования текущих данных — внесите изменения и нажмите «Сохранить»';
+      banner.style.display = '';
+    } else {
+      banner.style.display = 'none';
+    }
   }
 }
 function renderKpTable(){
@@ -1247,10 +1284,14 @@ function renderKpTable(){
     return;
   }
 
+  const tableEl = document.getElementById('kpTable');
+  const isEditingNow = !allMode && CAN_EDIT && !kpSelectedVersion && kpEditMode;
+  if (tableEl) tableEl.classList.toggle('kp-table-editing', isEditingNow);
+
   body.innerHTML = kpRows.map((row, rowIndex) => {
     const values = row.values || [];
     const search = row.search || values.map(value => String(value ?? '').trim().toLowerCase()).join(' ');
-    const editable = !!row.editable && CAN_EDIT && !allMode;
+    const editable = !!row.editable && isEditingNow;
     if (allMode) {
       return `
         <tr data-row="${rowIndex}" data-search="${esc(search)}">
@@ -2292,8 +2333,14 @@ function parseKpClipboardMatrix(text){
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
   return lines.map(line => line.split('\t'));
 }
+// Помечает КП данные как изменённые без автоматической перезаписи БД
+function markKpDirty(){
+  kpDirty = true;
+  renderKpStatus('Есть несохранённые изменения — нажмите «Сохранить»');
+}
+
 async function pasteKpMatrix(text, row, col){
-  if (!CAN_EDIT || kpAllMode || kpLoading) return false;
+  if (!CAN_EDIT || kpAllMode || kpLoading || !kpEditMode || kpSelectedVersion) return false;
   const rect = kpSelectionRect();
   const start = rect ? { row: rect.top, col: rect.left } : { row, col };
   const rows = parseKpClipboardMatrix(text);
@@ -2309,18 +2356,18 @@ async function pasteKpMatrix(text, row, col){
   }
   if (!touched) return false;
   focusKpCell(start.row, start.col);
-  await saveKpDataChanges();
+  markKpDirty();
   return true;
 }
 async function handleKpCellPaste(event, row, col){
-  if (!CAN_EDIT || kpAllMode || kpLoading) return;
+  if (!CAN_EDIT || kpAllMode || kpLoading || !kpEditMode || kpSelectedVersion) return;
   const text = event.clipboardData?.getData('text/plain') || await readClipboardText();
   if (!text) return;
   event.preventDefault();
   await pasteKpMatrix(text, row, col);
 }
 async function clearKpSelectedCells(row, col){
-  if (!CAN_EDIT || kpAllMode || kpLoading) return;
+  if (!CAN_EDIT || kpAllMode || kpLoading || !kpEditMode || kpSelectedVersion) return;
   const rect = kpSelectionRect();
   const start = rect ? { row: rect.top, col: rect.left } : (kpSelectionFocus || kpSelectionAnchor || { row, col });
   if (!kpCellInBounds(start.row, start.col)) return;
@@ -2333,7 +2380,7 @@ async function clearKpSelectedCells(row, col){
   }
   if (!touched) return;
   focusKpCell(start.row, start.col);
-  await saveKpDataChanges();
+  markKpDirty();
 }
 function kpRowValues(rowIndex){
   const row = kpRows[rowIndex];
@@ -2365,12 +2412,12 @@ function handleKpCellMouseDown(event, row, col){
   return false;
 }
 function handleKpCellChange(row, col, value, input){
-  if (!CAN_EDIT || kpAllMode || kpLoading) return;
+  if (!CAN_EDIT || kpAllMode || kpLoading || !kpEditMode || kpSelectedVersion) return;
   const next = String(value ?? '').trim().replace('.', ',');
   if (!kpRows[row]) return;
   kpRows[row].values[col] = next;
   if (input) input.value = next;
-  saveKpDataChanges();
+  markKpDirty();
 }
 function handleKpKeydown(event, row, col){
   if (kpAllMode) return;
@@ -2381,7 +2428,7 @@ function handleKpKeydown(event, row, col){
     copyKpSelectionToClipboard();
     return;
   }
-  if (key === 'Delete' || key === 'Backspace') {
+  if ((key === 'Delete' || key === 'Backspace') && kpEditMode && !kpSelectedVersion) {
     event.preventDefault();
     clearKpSelectedCells(row, col);
     return;
@@ -2458,6 +2505,19 @@ function applyKpPayload(payload, fallbackLoco){
   renderKpTable();
 }
 async function loadKpData(nextValue, versionId = null){
+  if (kpEditMode && kpDirty) {
+    if (!confirm('Есть несохранённые изменения в КП данных. Продолжить без сохранения?')) {
+      const select = document.getElementById('kpLocomotive');
+      if (select && kpSelectedLoco) select.value = kpSelectedLoco;
+      const verSelect = document.getElementById('kpVersion');
+      if (verSelect) verSelect.value = kpSelectedVersion ? String(kpSelectedVersion.id) : '';
+      return;
+    }
+  }
+  kpEditMode = false;
+  kpDirty = false;
+  kpEditBannerText = '';
+  kpSnapshotBeforeEdit = null;
   const select = document.getElementById('kpLocomotive');
   const value = String(nextValue ?? select?.value ?? kpSelectedLoco ?? state?.locomotive ?? '').trim();
   if (select && value && select.value !== value) {
@@ -3193,6 +3253,12 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && document.getElementById('archiveExportModal')?.classList.contains('open')) {
     closeArchiveExportDialog();
   }
+  if (event.key === 'Escape' && document.getElementById('kpNewVersionModal')?.classList.contains('open')) {
+    closeKpNewVersionModal();
+  }
+});
+document.getElementById('kpNewVersionModal')?.addEventListener('mousedown', event => {
+  if (event.target.id === 'kpNewVersionModal') closeKpNewVersionModal();
 });
 document.getElementById('measurementDate')?.addEventListener('change', onDateChange);
 document.getElementById('repairType')?.addEventListener('change', onRepairChange);
@@ -3246,33 +3312,115 @@ function loadKpVersion(value){
   const versionId = String(value || '').trim();
   loadKpData(kpSelectedLoco, versionId || null);
 }
-async function createKpVersion(){
+// Включает режим редактирования текущих КП данных с сохранением снимка для отмены
+function enterKpEditMode(bannerText = ''){
   if (!CAN_EDIT || kpAllMode || kpLoading || kpSelectedVersion) return;
-  const dateInput = document.getElementById('kpValidTo');
+  kpSnapshotBeforeEdit = kpRows.map(row => ({ ...row, values: [...(row.values || [])] }));
+  kpEditMode = true;
+  kpDirty = false;
+  kpEditBannerText = bannerText || 'Режим редактирования текущих данных — внесите изменения и нажмите «Сохранить»';
+  renderKpTable();
+  const firstDiameter = kpCellElement(0, 2);
+  if (firstDiameter) firstDiameter.focus();
+}
+
+// Сохраняет внесённые правки КП данных и возвращает таблицу в защищённый режим просмотра
+async function saveKpEditMode(){
+  if (!CAN_EDIT || !kpEditMode || kpLoading) return;
+  const ok = await saveKpDataChanges();
+  if (ok) {
+    kpEditMode = false;
+    kpDirty = false;
+    kpEditBannerText = '';
+    kpSnapshotBeforeEdit = null;
+    renderKpTable();
+    renderKpStatus('КП данные сохранены');
+  }
+}
+
+// Отменяет несохранённые правки и возвращает таблицу в режим просмотра
+function cancelKpEditMode(){
+  if (!kpEditMode) return;
+  if (kpSnapshotBeforeEdit) {
+    kpRows = kpSnapshotBeforeEdit.map(row => ({ ...row, values: [...(row.values || [])] }));
+  }
+  kpEditMode = false;
+  kpDirty = false;
+  kpEditBannerText = '';
+  kpSnapshotBeforeEdit = null;
+  renderKpTable();
+  renderKpStatus('Изменения отменены');
+}
+
+// Открывает модальное окно создания новой версии КП данных
+function openKpNewVersionModal(){
+  if (!CAN_EDIT || kpAllMode || kpLoading || kpSelectedVersion) return;
+  const modal = document.getElementById('kpNewVersionModal');
+  const dateInput = document.getElementById('kpNewVersionDate');
+  const status = document.getElementById('kpNewVersionStatus');
+  if (dateInput && !dateInput.value) {
+    // По умолчанию предлагаем вчерашнюю дату (день, до которого действовали старые данные)
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    dateInput.value = `${yyyy}-${mm}-${dd}`;
+  }
+  const keepRadio = document.querySelector('input[name="kpNewVersionMode"][value="keep"]');
+  if (keepRadio) keepRadio.checked = true;
+  if (status) status.textContent = '';
+  if (modal) modal.classList.add('open');
+  dateInput?.focus();
+}
+
+// Закрывает модальное окно создания новой версии КП данных
+function closeKpNewVersionModal(){
+  const modal = document.getElementById('kpNewVersionModal');
+  if (modal) modal.classList.remove('open');
+}
+
+// Сохраняет старые КП данные в историю и открывает редактирование новых
+async function confirmCreateKpVersion(){
+  if (!CAN_EDIT || kpAllMode || kpLoading || kpSelectedVersion) return;
+  const dateInput = document.getElementById('kpNewVersionDate');
+  const status = document.getElementById('kpNewVersionStatus');
+  const confirmBtn = document.getElementById('kpNewVersionConfirmBtn');
   const validTo = String(dateInput?.value || '').trim();
   if (!validTo) {
-    renderKpStatus('Укажите дату, до которой действовали старые данные');
+    if (status) status.textContent = 'Укажите дату, до которой действовали старые данные';
     dateInput?.focus();
     return;
   }
-  if (!confirm(`Сохранить текущие КП данные в историю до ${formatWearDate(validTo)} и начать ввод новых?`)) return;
+  const modeVal = document.querySelector('input[name="kpNewVersionMode"]:checked')?.value || 'keep';
+  const keepDiameters = modeVal === 'keep';
+
   kpLoading = true;
-  renderKpStatus('Сохранение старых КП данных...');
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (status) status.textContent = 'Сохранение старых данных в историю...';
   try {
     const res = await fetch(`${API}/api/kp-data`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ action: 'new_version', locomotive: kpSelectedLoco, valid_to: validTo }),
+      body: JSON.stringify({
+        action: 'new_version',
+        locomotive: kpSelectedLoco,
+        valid_to: validTo,
+        keep_diameters: keepDiameters,
+      }),
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || payload.error) {
-      renderKpStatus(payload.error || 'Не удалось создать новую версию');
+      if (status) status.textContent = payload.error || 'Не удалось создать новую версию';
       return;
     }
+    closeKpNewVersionModal();
     applyKpPayload(payload, kpSelectedLoco);
-    renderKpStatus('Старые данные сохранены. Введите новые диаметры.');
+    // Сразу переводим таблицу в режим редактирования новых данных
+    enterKpEditMode(`Старые данные сохранены в историю до ${formatWearDate(validTo)}. Введите новые диаметры и нажмите «Сохранить».`);
   } finally {
     kpLoading = false;
+    if (confirmBtn) confirmBtn.disabled = false;
   }
 }
 async function saveKpVersionDate(){
