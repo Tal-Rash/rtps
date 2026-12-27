@@ -1787,7 +1787,8 @@ function repairSummaryKpMeasurementDates(row){
       if (!measurementDate) return false;
       const diffStart = measurementDate - dateFrom;
       const diffEnd = measurementDate - dateTo;
-      const tolerance = 15 * 24 * 60 * 60 * 1000; // 15 дней
+      // Для ТО2 требуется точное попадание даты замера в даты ремонта; для остальных видов — допуск ±15 дней
+      const tolerance = repairCode === 'ТО2' ? 0 : 15 * 24 * 60 * 60 * 1000;
       return diffStart >= -tolerance && diffEnd <= tolerance;
     })
     .map((item) => parseRepairDate(item.measurementDate))
