@@ -1330,22 +1330,92 @@ function wearDeltaText(metric){
   const sign = delta > 0 ? '+' : '';
   return `Δ ${sign}${wearNumber(delta)}`;
 }
+// Нормы предельного износа для оценки запаса и статуса в сводной таблице
+let wearNorms = {};
+
+// Соответствие ключей показателей анализа износа ключам таблицы норм
+const WEAR_NORM_KEY_MAP = {
+  prokat: { normKey: 'max_prokat', mode: 'max', label: 'Прокат' },
+  greben: { normKey: 'min_greben', mode: 'min', label: 'Гребень' },
+  krut: { normKey: 'min_krut', mode: 'min', label: 'Крутизна' },
+  bandage_thickness: { normKey: 'min_bandage_thickness', mode: 'min', label: 'Бандаж' },
+};
+
+// Оценивает показатель (Л и П) относительно норм: ok / warn / danger / none + запас до браковки
+function evaluateWearMetricNorm(metricKey, leftMetric, rightMetric){
+  const cfg = WEAR_NORM_KEY_MAP[metricKey];
+  const leftVal = wearChartNumber(leftMetric?.latest);
+  const rightVal = wearChartNumber(rightMetric?.latest);
+  const vals = [leftVal, rightVal].filter(v => Number.isFinite(v));
+  if (!vals.length) return { level: 'none', marginText: '' };
+  if (!cfg) return { level: 'ok', marginText: '' };
+
+  const norm = wearNorms?.[cfg.normKey];
+  const yellow = wearChartNumber(norm?.yellow);
+  const red = wearChartNumber(norm?.red);
+  const worst = cfg.mode === 'max' ? Math.max(...vals) : Math.min(...vals);
+
+  let level = 'ok';
+  if (Number.isFinite(red)) {
+    if ((cfg.mode === 'max' && worst >= red) || (cfg.mode === 'min' && worst <= red)) {
+      level = 'danger';
+    }
+  }
+  if (level === 'ok' && Number.isFinite(yellow)) {
+    if ((cfg.mode === 'max' && worst >= yellow) || (cfg.mode === 'min' && worst <= yellow)) {
+      level = 'warn';
+    }
+  }
+
+  let marginText = '';
+  if (Number.isFinite(red)) {
+    const margin = cfg.mode === 'max' ? (red - worst) : (worst - red);
+    if (margin <= 0) {
+      marginText = margin === 0 ? `предел ${wearNumber(red)}` : `превыш. ${wearNumber(Math.abs(margin))} мм`;
+    } else {
+      marginText = `запас ${wearNumber(margin)} мм`;
+    }
+  }
+  return { level, marginText, label: cfg.label };
+}
+
+// Формирует компактную строку для одной стороны (Л или П): значение + краткая дельта
 function renderWearSideMetric(metric, sideLabel){
-  if (!metric) return '';
+  if (!metric || metric.latest === null || metric.latest === undefined || metric.latest === '') {
+    return `<div class="wear-side-row wear-side-empty"><span class="wear-side-tag">${esc(sideLabel)}</span><span class="wear-side-num">—</span></div>`;
+  }
   const latest = wearNumber(metric.latest);
   const previous = wearNumber(metric.previous);
-  const delta = wearDeltaText(metric);
-  const cls = wearDeltaClass(metric);
-  const lines = [];
-  if (metric.latest !== null && metric.latest !== undefined && metric.latest !== '') {
-    lines.push(`<div class="wear-side-value">${esc(sideLabel)} ${esc(latest)}</div>`);
-  }
-  if (metric.previous !== null && metric.previous !== undefined && metric.previous !== '') {
-    lines.push(`<div class="wear-prev">нач.: ${esc(previous)}</div>`);
-  }
-  lines.push(`<div class="wear-delta ${cls}">${esc(delta)}</div>`);
-  return `<div class="wear-side-block ${cls}">${lines.join('')}</div>`;
+  const deltaNum = Number(metric.delta);
+  const hasDelta = metric.previous !== null && metric.previous !== undefined && metric.previous !== '' && Number.isFinite(deltaNum);
+  const sign = hasDelta && deltaNum > 0 ? '+' : '';
+  const deltaShort = hasDelta ? `${sign}${wearNumber(deltaNum)}` : '';
+  const deltaCls = hasDelta ? wearDeltaClass(metric) : 'trend-none';
+  const tooltip = hasDelta
+    ? `${sideLabel}: нач. ${previous} → тек. ${latest} (Δ ${deltaShort} мм)`
+    : `${sideLabel}: ${latest} мм`;
+  return `
+    <div class="wear-side-row" title="${esc(tooltip)}">
+      <span class="wear-side-tag">${esc(sideLabel)}</span>
+      <span class="wear-side-num">${esc(latest)}</span>
+      ${deltaShort ? `<span class="wear-side-delta ${deltaCls}">(${esc(deltaShort)})</span>` : ''}
+    </div>
+  `;
 }
+
+// Переключает график выше на выбранную КП при клике по строке таблицы
+function selectWearPairFromTable(pairValue){
+  const clean = String(pairValue || '').trim();
+  if (!clean) return;
+  wearChartMode = 'pair';
+  wearChartPairChoice = clean;
+  const modeSelect = document.getElementById('wearChartMode');
+  const pairSelect = document.getElementById('wearChartPair');
+  if (modeSelect) modeSelect.value = 'pair';
+  if (pairSelect) pairSelect.value = clean;
+  refreshWearChart();
+}
+
 function renderWearAnalysisTable(){
   const tbody = document.getElementById('wearBody');
   const summary = document.getElementById('wearSummary');
@@ -1355,27 +1425,72 @@ function renderWearAnalysisTable(){
     if (summary) summary.textContent = '';
     return;
   }
-  if (summary) {
-    const filled = wearRows.filter(row => row.session_count > 0).length;
-    summary.textContent = `КП: ${wearRows.length} · с историями: ${filled}`;
-  }
-  tbody.innerHTML = wearRows.map(row => {
+
+  let okCount = 0;
+  let warnCount = 0;
+  let dangerCount = 0;
+  const activePair = wearChartModeValue() === 'pair' ? wearChartSelectedPair() : '';
+
+  const htmlRows = wearRows.map(row => {
+    const pairStr = String(row.wheel_pair || '').trim();
+    const metricKeys = ['prokat', 'greben', 'krut', 'bandage_thickness', 'diameter'];
+    const evals = {};
+    const dangerLabels = [];
+    const warnLabels = [];
+    let hasAnyData = false;
+
+    metricKeys.forEach(key => {
+      const m = row.metrics?.[key] || null;
+      const ev = evaluateWearMetricNorm(key, m?.left, m?.right);
+      evals[key] = ev;
+      if (ev.level !== 'none') hasAnyData = true;
+      if (ev.level === 'danger' && ev.label) dangerLabels.push(ev.label);
+      if (ev.level === 'warn' && ev.label) warnLabels.push(ev.label);
+    });
+
+    let statusCls = 'wear-st-none';
+    let statusTitle = 'Нет данных';
+    let statusSub = '';
+    if (dangerLabels.length) {
+      statusCls = 'wear-st-danger';
+      statusTitle = 'Брак';
+      statusSub = dangerLabels.join(', ');
+      dangerCount += 1;
+    } else if (warnLabels.length) {
+      statusCls = 'wear-st-warn';
+      statusTitle = 'Внимание';
+      statusSub = warnLabels.join(', ');
+      warnCount += 1;
+    } else if (hasAnyData) {
+      statusCls = 'wear-st-ok';
+      statusTitle = 'В норме';
+      okCount += 1;
+    }
+
     const metricCell = (key) => {
       const metric = row.metrics?.[key] || null;
-      const left = metric?.left || null;
-      const right = metric?.right || null;
-      const leftBlock = renderWearSideMetric(left, 'Л');
-      const rightBlock = renderWearSideMetric(right, 'П');
-      const cellClass = wearDeltaClass(left || right);
-      return `<td class="${cellClass}">${leftBlock}${rightBlock}</td>`;
+      const ev = evals[key];
+      const cellCls = ev.level === 'danger' ? 'wear-cell-danger' : ev.level === 'warn' ? 'wear-cell-warn' : '';
+      const marginHtml = ev.marginText ? `<div class="wear-cell-margin ${cellCls}">${esc(ev.marginText)}</div>` : '';
+      return `
+        <td class="wear-metric-cell ${cellCls}">
+          ${renderWearSideMetric(metric?.left, 'Л')}
+          ${renderWearSideMetric(metric?.right, 'П')}
+          ${marginHtml}
+        </td>
+      `;
     };
-    const statusClass = row.status_key === 'worse' ? 'trend-worse' : row.status_key === 'better' ? 'trend-better' : row.status_key === 'stable' ? 'trend-stable' : 'trend-none';
-    const lastInfo = [formatWearDate(row.last_measurement_date), row.last_repair_type].filter(Boolean).join(' / ');
+
+    const lastInfo = [formatWearDate(row.last_measurement_date), row.last_repair_type].filter(Boolean).join(' · ');
+    const isSelected = activePair && activePair === pairStr;
     return `
-      <tr>
-        <td class="wear-pair">${esc(String(row.wheel_pair || ''))}</td>
+      <tr class="wear-row-clickable${isSelected ? ' wear-row-active' : ''}" onclick="selectWearPairFromTable('${esc(pairStr)}')" title="Нажмите, чтобы открыть график КП ${esc(pairStr)}">
+        <td class="wear-pair">${esc(pairStr)}</td>
         <td class="wear-last">${esc(lastInfo || '—')}</td>
-        <td class="${statusClass}"><span class="wear-badge ${statusClass}">${esc(row.status_label || '—')}</span></td>
+        <td class="wear-status-cell">
+          <span class="wear-badge ${statusCls}">${esc(statusTitle)}</span>
+          ${statusSub ? `<div class="wear-status-sub">${esc(statusSub)}</div>` : ''}
+        </td>
         ${metricCell('prokat')}
         ${metricCell('greben')}
         ${metricCell('krut')}
@@ -1384,6 +1499,16 @@ function renderWearAnalysisTable(){
       </tr>
     `;
   }).join('');
+
+  tbody.innerHTML = htmlRows;
+
+  if (summary) {
+    const parts = [`КП: ${wearRows.length}`];
+    if (okCount) parts.push(`в норме: ${okCount}`);
+    if (warnCount) parts.push(`внимание: ${warnCount}`);
+    if (dangerCount) parts.push(`брак: ${dangerCount}`);
+    summary.textContent = parts.join(' · ');
+  }
 }
 function wearChartNumber(value){
   if (value === null || value === undefined || value === '') return null;
@@ -2031,6 +2156,7 @@ async function loadWearAnalysis(nextLoco = ''){
     wearDateFrom = payload.date_from || dateFrom;
     wearDateTo = payload.date_to || dateTo;
     wearRows = payload.rows || [];
+    wearNorms = payload.norms || {};
     wearChartPairs = Array.isArray(payload.chart?.pairs) ? payload.chart.pairs : [];
     wearChartMetrics = Array.isArray(payload.chart?.metrics) ? payload.chart.metrics : [];
     renderWearLocomotiveOptions();

@@ -1480,7 +1480,7 @@ def load_wear_analysis_rows(locomotive: str = "", date_from: str = "", date_to: 
         query.append("ORDER BY measurement_date ASC, y ASC, repair_type ASC, r ASC, c ASC")
         rows = cur.execute("\n".join(query), params).fetchall()
 
-        return compute_wear_analysis(
+        result = compute_wear_analysis(
             selected_locomotive=selected,
             series=series,
             wheel_pair_count=wheel_pair_count,
@@ -1488,4 +1488,17 @@ def load_wear_analysis_rows(locomotive: str = "", date_from: str = "", date_to: 
             date_from=date_from,
             date_to=date_to,
         )
+
+    # Передаём актуальные пороги норм (жёлтый/красный) для оценки запаса до браковки в таблице
+    norms_map: dict[str, dict[str, str]] = {}
+    for item in load_norms_rows():
+        key = text(item.get("metric_key")).strip()
+        if key:
+            norms_map[key] = {
+                "condition": text(item.get("condition")).strip(),
+                "yellow": text(item.get("yellow_value")).strip(),
+                "red": text(item.get("red_value")).strip(),
+            }
+    result["norms"] = norms_map
+    return result
 

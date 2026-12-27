@@ -272,26 +272,34 @@ input:focus, select:focus {
     .wear-view-hidden { display:none !important; }
     .wear-table-shell { margin-top:0; padding:0; overflow:auto; max-width:100%; }
     .wear-table th, .wear-table td { font-size:12px; vertical-align:middle; }
-    .wear-table th { padding:10px 8px; white-space:normal; }
-    .wear-table td { padding:8px 10px; white-space:pre-line; line-height:1.15; vertical-align:top; }
-    .wear-pair { font-weight:700; font-size:14px; }
-    .wear-last { white-space:pre-line; }
-    .wear-value { font-weight:700; font-size:13px; }
-    .wear-prev, .wear-delta { font-size:12px; line-height:1.15; }
-    .wear-side-block { display:flex; flex-direction:column; gap:2px; margin-bottom:6px; }
-    .wear-side-block:last-child { margin-bottom:0; }
-    .wear-side-value { font-weight:700; font-size:13px; }
-    .wear-delta.trend-worse { color:#b42318; }
-    .wear-delta.trend-better { color:#1f7a3a; }
-    .wear-delta.trend-stable { color:#4c647f; }
-    .wear-badge { display:inline-flex; align-items:center; justify-content:center; min-height:28px; padding:6px 10px; border-radius:999px; border:1px solid transparent; font-weight:600; }
-    .wear-badge.trend-worse { background:#ffe5e5; color:#b42318; border-color:#ffc3c3; }
-    .wear-badge.trend-better { background:#e6f6ea; color:#1f7a3a; border-color:#c8e6d0; }
-    .wear-badge.trend-stable { background:#eef3f8; color:#40546d; border-color:#d7e0ea; }
-    .wear-badge.trend-none { background:#f7fafc; color:#66758a; border-color:#d8e0ea; }
-    .wear-table td.trend-worse { background:#fff2f2; }
-    .wear-table td.trend-better { background:#effaf1; }
-    .wear-table td.trend-stable { background:#f6f9fc; }
+    .wear-table th { padding:9px 8px; white-space:normal; }
+    .wear-table td { padding:7px 10px; line-height:1.25; vertical-align:middle; background:#fff; }
+    .wear-row-clickable { cursor:pointer; transition:background-color .12s ease; }
+    .wear-row-clickable:hover td { background:#f5f9ff; }
+    .wear-row-active td { background:#eef5ff; }
+    .wear-row-active td:first-child { box-shadow:inset 3px 0 0 #2563eb; }
+    .wear-pair { font-weight:700; font-size:14px; text-align:center; color:#102033; }
+    .wear-last { white-space:nowrap; color:#475569; font-size:12px; }
+    .wear-status-cell { text-align:center; }
+    .wear-status-sub { margin-top:3px; font-size:11px; color:#64748b; line-height:1.15; }
+    .wear-metric-cell { font-variant-numeric:tabular-nums; }
+    .wear-side-row { display:flex; align-items:baseline; justify-content:center; gap:5px; line-height:1.35; }
+    .wear-side-tag { font-size:11px; font-weight:600; color:#64748b; width:12px; text-align:left; }
+    .wear-side-num { font-size:13px; font-weight:700; color:#102033; }
+    .wear-side-delta { font-size:11px; color:#64748b; }
+    .wear-side-delta.trend-worse { color:#b45309; }
+    .wear-side-delta.trend-better { color:#15803d; }
+    .wear-side-empty .wear-side-num { color:#94a3b8; font-weight:400; }
+    .wear-cell-margin { margin-top:3px; font-size:11px; color:#64748b; text-align:center; }
+    .wear-table td.wear-cell-warn { background:#fffbeb; }
+    .wear-cell-margin.wear-cell-warn { color:#b45309; font-weight:600; }
+    .wear-table td.wear-cell-danger { background:#fef2f2; }
+    .wear-cell-margin.wear-cell-danger { color:#b91c1c; font-weight:700; }
+    .wear-badge { display:inline-flex; align-items:center; justify-content:center; min-height:24px; padding:3px 10px; border-radius:999px; border:1px solid transparent; font-size:12px; font-weight:600; white-space:nowrap; }
+    .wear-badge.wear-st-ok { background:#ecfdf3; color:#15803d; border-color:#bbf7d0; }
+    .wear-badge.wear-st-warn { background:#fffbeb; color:#b45309; border-color:#fde68a; }
+    .wear-badge.wear-st-danger { background:#fef2f2; color:#b91c1c; border-color:#fecaca; }
+    .wear-badge.wear-st-none { background:#f8fafc; color:#64748b; border-color:#e2e8f0; }
     .loco-picker { position:relative; width:220px; }
     .loco-picker input { width:100%; box-sizing:border-box; }
     .loco-dropdown {
