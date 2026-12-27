@@ -1096,7 +1096,8 @@ function repairScheduleColumnFactor(code){
   if (normalized === 'ТР2') return 0.5;
   if (normalized === 'ТР3') return 0.25;
   if (normalized === 'СР') return 0.125;
-  if (normalized === 'КР') return 1;
+  // КР — 16-й шаг ремонтного цикла (1 / 16 от полной периодичности КР)
+  if (normalized === 'КР') return 0.0625;
   return 0;
 }
 function repairScheduleColumnPeriodMonths(code, seriesName){

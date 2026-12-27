@@ -141,8 +141,9 @@ def _repair_schedule_code_factor(code: str) -> float:
         return 0.25
     if normalized == "СР":
         return 0.125
+    # КР — 16-й шаг ремонтного цикла (1 / 16 от полной периодичности КР)
     if normalized == "КР":
-        return 1.0
+        return 0.0625
     return 0.0
 
 
