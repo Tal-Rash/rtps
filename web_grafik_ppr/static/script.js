@@ -1346,7 +1346,13 @@ function renderRepairSchedule(){
             </button>`
           : '<span class="rs-next-empty">—</span>';
 
+        // Небольшой визуальный промежуток между карточками локомотивов
+        const gapRow = idx > 0
+          ? `<tr class="rs-gap-row"><td colspan="${5 + visibleStepIndices.length}"></td></tr>`
+          : '';
+
         return `
+          ${gapRow}
           <tr class="repair-group-start${zebraCls}">
             <td class="col-idx rs-sticky rs-st-0" rowspan="2"><div class="rownum"><span>${rowNum}</span></div></td>
             <td class="col-series rs-sticky rs-st-1" rowspan="2">${repairScheduleCell(`repair_schedule.objects.${idx}.series`, row.series || '', 'cell')}</td>

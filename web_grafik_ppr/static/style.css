@@ -626,20 +626,22 @@
     .repair-schedule-table .rs-st-3 { left:236px; }
     .repair-schedule-table .rs-st-4 { left:392px; }
     .repair-schedule-table .rs-sticky-edge { box-shadow:4px 0 8px -4px rgba(15,23,42,.18); }
-    /* Зебра по локомотивам и чёткая граница между машинами */
+    /* Зебра по локомотивам и визуальный промежуток между машинами */
     .repair-schedule-table tr.rs-zebra td { background:#f8fafc; }
     .repair-schedule-table tr.rs-zebra td.rs-sticky { background:#f8fafc; }
-    .repair-schedule-table tbody tr.repair-group-start > td { border-top:2px solid #cbd5e1; }
-    .repair-schedule-table tbody tr.repair-group-start:first-child > td { border-top:1px solid var(--line); }
+    .repair-schedule-table tbody tr.repair-group-start > td { border-top:1px solid #cbd5e1; }
+    .repair-schedule-table tbody tr.repair-group-fact > td { border-bottom:1px solid #cbd5e1; }
+    .repair-schedule-table tbody tr.rs-gap-row { height:8px !important; }
+    .repair-schedule-table tbody tr.rs-gap-row > td { height:8px !important; padding:0 !important; background:#eef2f7 !important; border-left:none !important; border-right:none !important; }
     /* Цветовая иерархия по времени */
     .repair-schedule-table td.rs-cell-done .cell { color:#94a3b8; }
     .repair-schedule-table td.rs-fact-filled .cell { color:#334155; font-weight:700; }
     .repair-schedule-table td.rs-cell-far .cell { color:#64748b; }
-    .repair-schedule-table td.rs-cell-next { background:#eff6ff !important; box-shadow:inset 0 0 0 1.5px #3b82f6; }
+    .repair-schedule-table td.rs-cell-next { background:#eff6ff !important; }
     .repair-schedule-table td.rs-cell-next .cell { color:#1d4ed8; font-weight:700; }
-    .repair-schedule-table td.rs-cell-soon { background:#fffbeb !important; box-shadow:inset 0 0 0 1.5px #f59e0b; }
+    .repair-schedule-table td.rs-cell-soon { background:#fffbeb !important; }
     .repair-schedule-table td.rs-cell-soon .cell { color:#b45309; font-weight:700; }
-    .repair-schedule-table td.rs-cell-overdue { background:#fef2f2 !important; box-shadow:inset 0 0 0 1.5px #ef4444; }
+    .repair-schedule-table td.rs-cell-overdue { background:#fef2f2 !important; }
     .repair-schedule-table td.rs-cell-overdue .cell { color:#b91c1c; font-weight:700; }
     /* Кнопка-индикатор ближайшего ремонта */
     .rs-next-pill { display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; padding:4px 7px; border-radius:8px; border:1px solid transparent; cursor:pointer; font:inherit; line-height:1.15; transition:filter .12s ease; }
