@@ -626,13 +626,12 @@
     .repair-schedule-table .rs-st-3 { left:236px; }
     .repair-schedule-table .rs-st-4 { left:392px; }
     .repair-schedule-table .rs-sticky-edge { box-shadow:4px 0 8px -4px rgba(15,23,42,.18); }
-    /* Зебра по локомотивам и визуальный промежуток между машинами */
-    .repair-schedule-table tr.rs-zebra td { background:#f8fafc; }
-    .repair-schedule-table tr.rs-zebra td.rs-sticky { background:#f8fafc; }
+    /* Единый белый фон карточек локомотивов с ровным промежутком между ними */
+    .repair-schedule-table tbody tr td { background:#ffffff; }
     .repair-schedule-table tbody tr.repair-group-start > td { border-top:1px solid #cbd5e1; }
     .repair-schedule-table tbody tr.repair-group-fact > td { border-bottom:1px solid #cbd5e1; }
-    .repair-schedule-table tbody tr.rs-gap-row { height:8px !important; }
-    .repair-schedule-table tbody tr.rs-gap-row > td { height:8px !important; padding:0 !important; background:#eef2f7 !important; border-left:none !important; border-right:none !important; }
+    .repair-schedule-table tbody tr.rs-gap-row { height:6px !important; }
+    .repair-schedule-table tbody tr.rs-gap-row > td { height:6px !important; padding:0 !important; background:#e8eef5 !important; border-left:none !important; border-right:none !important; }
     /* Цветовая иерархия по времени */
     .repair-schedule-table td.rs-cell-done .cell { color:#94a3b8; }
     .repair-schedule-table td.rs-fact-filled .cell { color:#334155; font-weight:700; }
