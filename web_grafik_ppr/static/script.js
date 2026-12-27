@@ -1933,12 +1933,12 @@ function openRepairSchedulePeriodicity(){
       <div class="table-wrap repair-periodicity-wrap">
         <table class="compact repair-periodicity-table">
           <colgroup>
-            <col style="width:150px">
-            <col style="width:120px">
-            <col style="width:120px">
-            <col style="width:120px">
-            <col style="width:120px">
-            <col style="width:120px">
+            <col style="width:130px">
+            <col style="width:82px">
+            <col style="width:82px">
+            <col style="width:82px">
+            <col style="width:82px">
+            <col style="width:82px">
           </colgroup>
           <thead>
             <tr>

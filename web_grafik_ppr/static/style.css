@@ -700,7 +700,7 @@
     .kp-measure-status.no-measurement { color:var(--muted); }
     .empty-table-cell { padding:16px !important; text-align:center; color:var(--muted); }
     .repair-periodicity-wrap { width:100%; max-width:100%; margin:0 auto; }
-    .repair-periodicity-table { width:100%; min-width:640px; table-layout:fixed; }
+    .repair-periodicity-table { width:100%; min-width:0 !important; table-layout:fixed; }
     .repair-periodicity-table th,
     .repair-periodicity-table td { text-align:center; font-size:18px; height:34px; }
     .repair-periodicity-table td { padding:0 6px; }
