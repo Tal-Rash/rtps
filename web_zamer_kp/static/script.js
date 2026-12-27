@@ -1468,8 +1468,47 @@ function destroyWearCardCharts(){
   wearCardChartInstances = [];
 }
 
+// Вычисляет расширенные целочисленные границы оси Y с шагом сетки 1
+function computeWearYBounds(datasets){
+  const nums = [];
+  (datasets || []).forEach(ds => {
+    (ds.data || []).forEach(v => {
+      if (Number.isFinite(v)) nums.push(v);
+    });
+  });
+  if (!nums.length) return {};
+  const rawMin = Math.min(...nums);
+  const rawMax = Math.max(...nums);
+  // Добавляем запас по 2 единицы сверху и снизу (для неотрицательных показателей не уходим ниже 0)
+  const paddedMin = Math.floor(rawMin) - 2;
+  const min = rawMin >= 0 ? Math.max(0, paddedMin) : paddedMin;
+  const max = Math.ceil(rawMax) + 2;
+  return { min, max, span: max - min };
+}
+
 // Создаёт единую конфигурацию Chart.js для графиков анализа износа КП
 function buildWearChartConfig({ labels, repairTypes = [], datasets, titleText = '', isPairMode = true, pairDetails = null }){
+  const yBounds = computeWearYBounds(datasets);
+  const yScale = {
+    grid: {
+      color: '#e5edf7',
+      drawTicks: false,
+    },
+    border: { display: false },
+    ticks: {
+      stepSize: 1,
+      autoSkip: Boolean(yBounds.span && yBounds.span > 24),
+      color: '#64748b',
+      font: { size: 11, family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+      padding: 8,
+      callback(value){
+        return wearNumber(value);
+      },
+    },
+  };
+  if (Number.isFinite(yBounds.min)) yScale.min = yBounds.min;
+  if (Number.isFinite(yBounds.max)) yScale.max = yBounds.max;
+
   return {
     type: 'line',
     data: { labels, datasets },
@@ -1571,22 +1610,7 @@ function buildWearChartConfig({ labels, repairTypes = [], datasets, titleText = 
             padding: 6,
           },
         },
-        y: {
-          grace: '12%',
-          grid: {
-            color: '#edf2f8',
-            drawTicks: false,
-          },
-          border: { display: false },
-          ticks: {
-            color: '#64748b',
-            font: { size: 11, family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
-            padding: 8,
-            callback(value){
-              return wearNumber(value);
-            },
-          },
-        },
+        y: yScale,
       },
     },
   };

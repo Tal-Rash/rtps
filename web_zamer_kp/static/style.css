@@ -257,7 +257,7 @@ input:focus, select:focus {
     .wear-legend-line { width:16px; height:0; border-top:3px solid currentColor; display:inline-block; }
     .wear-legend-left { color:#2f6fed; }
     .wear-legend-right { color:#e05a47; }
-    .wear-chart-shell { position:relative; height:310px; padding:12px 14px 8px; border:1px solid #dfe8f4; border-radius:12px; background:#fff; overflow:hidden; }
+    .wear-chart-shell { position:relative; height:360px; padding:12px 14px 8px; border:1px solid #dfe8f4; border-radius:12px; background:#fff; overflow:hidden; }
     .wear-chart-canvas { display:block; width:100% !important; height:100% !important; }
     .wear-chart-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; pointer-events:none; padding:16px; text-align:center; }
     .wear-chart-empty:empty { display:none; }
@@ -267,7 +267,7 @@ input:focus, select:focus {
     .wear-chart-card-title { font-size:15px; font-weight:700; color:#102033; line-height:1.2; }
     .wear-chart-card-subtitle { margin-top:2px; font-size:12px; color:var(--muted); line-height:1.2; }
     .wear-chart-card-count { font-size:12px; font-weight:600; color:#2f6fed; background:#eef4ff; padding:2px 8px; border-radius:999px; white-space:nowrap; }
-    .wear-chart-shell--card { height:250px; padding:10px 12px 6px; }
+    .wear-chart-shell--card { height:290px; padding:10px 12px 6px; }
     .wear-charts-empty { min-height:24px; margin-top:8px; color:var(--muted); font-size:13px; }
     .wear-view-hidden { display:none !important; }
     .wear-table-shell { margin-top:0; padding:0; overflow:auto; max-width:100%; }
