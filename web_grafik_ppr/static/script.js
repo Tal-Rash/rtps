@@ -1158,67 +1158,240 @@ function normalizeRepairPeriodicity(){
   schedule.periodicity = periodicity;
   return periodicity;
 }
+// Состояние фильтра «Скрыть прошедшие» для долгосрочного графика ремонтов
+let repairScheduleHidePast = false;
+
+// Переключает скрытие полностью прошедших столбцов в Графике ремонтов
+function toggleRepairScheduleHidePast(){
+  repairScheduleHidePast = !repairScheduleHidePast;
+  render();
+}
+
+// Форматирует относительный срок до/после планового ремонта
+function formatRepairRelativeDays(diffDays){
+  if (!Number.isFinite(diffDays)) return '';
+  if (diffDays === 0) return 'сегодня';
+  const abs = Math.abs(diffDays);
+  let amount = '';
+  if (abs < 45) {
+    amount = `${abs} дн.`;
+  } else if (abs < 365) {
+    amount = `${Math.round(abs / 30)} мес.`;
+  } else {
+    const years = (abs / 365).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+    amount = `${years} г.`;
+  }
+  return diffDays < 0 ? `просрочен ${amount}` : `через ${amount}`;
+}
+
+// Прокручивает таблицу к ближайшему ремонту выбранного локомотива
+function focusRepairScheduleCell(rowIdx, colIdx){
+  const wrap = document.querySelector('.repair-schedule-wrap');
+  const selector = colIdx === 0
+    ? `input[data-path="repair_schedule.objects.${rowIdx}.kr.plan"]`
+    : `input[data-path="repair_schedule.objects.${rowIdx}.plan.${colIdx - 1}"]`;
+  const input = document.querySelector(selector);
+  if (!input || !wrap) return;
+  const td = input.closest('td');
+  if (td) {
+    // Смещаем с учётом закреплённых левых столбцов (~460px)
+    const targetLeft = Math.max(0, td.offsetLeft - 480);
+    wrap.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  }
+  input.focus({ preventScroll: true });
+}
+
+// Возвращает класс бейджа для заголовка крупного вида ремонта
+function repairHeaderBadgeClass(code){
+  const norm = normalizeRepairCode(code || '');
+  if (norm === 'КР') return 'rs-head-kr';
+  if (norm === 'СР') return 'rs-head-sr';
+  if (norm === 'ТР3') return 'rs-head-tr3';
+  return '';
+}
+
+// Определяет статусы всех ячеек цикла ремонтов для одного локомотива
+function analyzeRepairScheduleRow(row, columns, today){
+  const steps = [
+    { colIdx: 0, code: 'КР', planStr: row.kr?.plan || '', factStr: row.kr?.fact || '' },
+    ...columns.map((col, cidx) => ({
+      colIdx: cidx + 1,
+      code: normalizeRepairCode(col.code || ''),
+      planStr: row.plan[cidx] || '',
+      factStr: row.fact[cidx] || '',
+    })),
+  ];
+
+  // Последний выполненный по факту ремонт определяет текущую точку цикла
+  let lastFactStepIdx = -1;
+  steps.forEach((step, i) => {
+    if (parseRepairDate(step.factStr)) lastFactStepIdx = i;
+  });
+
+  // Ближайший предстоящий ремонт — первый шаг после последнего факта с датой плана
+  let nextStepIdx = -1;
+  for (let i = lastFactStepIdx + 1; i < steps.length; i += 1) {
+    if (parseRepairDate(steps[i].planStr)) {
+      nextStepIdx = i;
+      break;
+    }
+  }
+
+  const stepStates = steps.map((step, i) => {
+    const planDate = parseRepairDate(step.planStr);
+    const factDate = parseRepairDate(step.factStr);
+    if (factDate || i <= lastFactStepIdx) {
+      return { kind: 'done', hasFact: Boolean(factDate), diffDays: null };
+    }
+    if (!planDate) return { kind: 'empty', hasFact: false, diffDays: null };
+    const diffDays = Math.round((planDate.getTime() - today.getTime()) / 86400000);
+    if (i === nextStepIdx) {
+      if (diffDays < 0) return { kind: 'overdue', hasFact: false, diffDays };
+      if (diffDays <= 30) return { kind: 'soon', hasFact: false, diffDays };
+      return { kind: 'next', hasFact: false, diffDays };
+    }
+    if (diffDays < 0) return { kind: 'overdue', hasFact: false, diffDays };
+    if (diffDays > 730) return { kind: 'far', hasFact: false, diffDays };
+    return { kind: 'future', hasFact: false, diffDays };
+  });
+
+  const nextInfo = nextStepIdx >= 0
+    ? {
+        colIdx: steps[nextStepIdx].colIdx,
+        code: steps[nextStepIdx].code,
+        dateStr: steps[nextStepIdx].planStr,
+        kind: stepStates[nextStepIdx].kind,
+        diffDays: stepStates[nextStepIdx].diffDays,
+        relText: formatRepairRelativeDays(stepStates[nextStepIdx].diffDays),
+      }
+    : null;
+
+  return { lastFactStepIdx, nextStepIdx, stepStates, nextInfo };
+}
+
 function repairScheduleCell(path, value, cls='cell', gridRow=null, gridCol=null){
   const ro = CAN_EDIT ? '' : 'readonly';
   const derivedRo = String(path || '').includes('.plan.') ? 'readonly' : '';
+  const isFact = String(path || '').includes('.fact');
+  const changeAttr = isFact ? ' onchange="render()"' : '';
   const gridAttrs = Number.isFinite(gridRow) && Number.isFinite(gridCol)
     ? ` data-grid="repair-schedule" data-row="${gridRow}" data-col="${gridCol}" onfocus="setLastCell(this)" onmousedown="beginGridSelection('repair-schedule', event)" onmouseenter="extendGridSelection('repair-schedule', event)" onmouseup="endGridSelection()" oncopy="handleGridCopy(event)" onpaste="handleGridPaste(event)" onkeydown="handleGridKeydown(event)"`
     : '';
-  return `<input ${derivedRo || ro} class="${cls}" data-path="${path}" value="${esc(value || '')}"${gridAttrs} oninput="handleGridInput(this)">`;
+  return `<input ${derivedRo || ro} class="${cls}" data-path="${path}" value="${esc(value || '')}"${gridAttrs}${changeAttr} oninput="handleGridInput(this)">`;
 }
+
 function renderRepairSchedule(){
   const schedule = normalizeRepairSchedule();
   updateRepairScheduleDerivedValues();
   const columns = schedule.columns || [];
   const objects = schedule.objects || [];
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const rowAnalyses = objects.map((row) => analyzeRepairScheduleRow(row, columns, today));
+
+  // Определяем видимые столбцы цикла (0 = КР, 1..N = columns)
+  const totalStepCount = 1 + columns.length;
+  const visibleStepIndices = [];
+  for (let sIdx = 0; sIdx < totalStepCount; sIdx += 1) {
+    if (repairScheduleHidePast && objects.length > 0) {
+      // Скрываем столбец, только если он уже выполнен/пройден у всех локомотивов
+      const allDone = rowAnalyses.every((a) => a.stepStates[sIdx]?.kind === 'done');
+      if (allDone) continue;
+    }
+    visibleStepIndices.push(sIdx);
+  }
+  const hiddenPastCount = totalStepCount - visibleStepIndices.length;
+
   const headerCells = [
-    '<th rowspan="2" class="col-idx">№</th>',
-    '<th rowspan="2" class="col-series">Серия</th>',
-    '<th rowspan="2" class="col-number">Номер</th>',
-    '<th rowspan="2" class="col-planfact">План/факт</th>',
-    '<th rowspan="2" class="repair-head">КР</th>',
-    ...columns.map((col) => `<th rowspan="2" class="repair-head">${esc(normalizeRepairCode(col.code || ''))}</th>`),
+    '<th rowspan="2" class="col-idx rs-sticky rs-st-0">№</th>',
+    '<th rowspan="2" class="col-series rs-sticky rs-st-1">Серия</th>',
+    '<th rowspan="2" class="col-number rs-sticky rs-st-2">Номер</th>',
+    '<th rowspan="2" class="col-next rs-sticky rs-st-3">Ближайший</th>',
+    '<th rowspan="2" class="col-planfact rs-sticky rs-st-4 rs-sticky-edge">План/факт</th>',
+    ...visibleStepIndices.map((sIdx) => {
+      const code = sIdx === 0 ? 'КР' : normalizeRepairCode(columns[sIdx - 1]?.code || '');
+      const badgeCls = repairHeaderBadgeClass(code);
+      return `<th rowspan="2" class="repair-head ${badgeCls}">${badgeCls ? `<span class="rs-head-badge ${badgeCls}">${esc(code)}</span>` : esc(code)}</th>`;
+    }),
   ].join('');
+
   const bodyHtml = objects.length
     ? objects.map((row, idx) => {
         const rowNum = idx + 1;
-        const planCells = [`<td>${repairScheduleCell(`repair_schedule.objects.${idx}.kr.plan`, row.kr?.plan || '', 'cell center', idx * 2, 0)}</td>`]
-          .concat(columns.map((_, cidx) => `<td>${repairScheduleCell(`repair_schedule.objects.${idx}.plan.${cidx}`, row.plan[cidx] || '', 'cell center', idx * 2, cidx + 1)}</td>`))
-          .join('');
-        const factCells = [`<td>${repairScheduleCell(`repair_schedule.objects.${idx}.kr.fact`, row.kr?.fact || '', 'cell center', idx * 2 + 1, 0)}</td>`]
-          .concat(columns.map((_, cidx) => `<td>${repairScheduleCell(`repair_schedule.objects.${idx}.fact.${cidx}`, row.fact[cidx] || '', 'cell center', idx * 2 + 1, cidx + 1)}</td>`))
-          .join('');
+        const analysis = rowAnalyses[idx];
+        const zebraCls = idx % 2 === 1 ? ' rs-zebra' : '';
+
+        const planCells = visibleStepIndices.map((sIdx) => {
+          const st = analysis.stepStates[sIdx] || {};
+          const tdCls = st.kind ? `rs-cell-${st.kind}` : '';
+          const path = sIdx === 0 ? `repair_schedule.objects.${idx}.kr.plan` : `repair_schedule.objects.${idx}.plan.${sIdx - 1}`;
+          const val = sIdx === 0 ? (row.kr?.plan || '') : (row.plan[sIdx - 1] || '');
+          return `<td class="${tdCls}">${repairScheduleCell(path, val, 'cell center', idx * 2, sIdx)}</td>`;
+        }).join('');
+
+        const factCells = visibleStepIndices.map((sIdx) => {
+          const st = analysis.stepStates[sIdx] || {};
+          const tdCls = st.hasFact ? 'rs-fact-filled' : (st.kind === 'done' ? 'rs-cell-done' : '');
+          const path = sIdx === 0 ? `repair_schedule.objects.${idx}.kr.fact` : `repair_schedule.objects.${idx}.fact.${sIdx - 1}`;
+          const val = sIdx === 0 ? (row.kr?.fact || '') : (row.fact[sIdx - 1] || '');
+          return `<td class="${tdCls}">${repairScheduleCell(path, val, 'cell center', idx * 2 + 1, sIdx)}</td>`;
+        }).join('');
+
+        const next = analysis.nextInfo;
+        const nextHtml = next
+          ? `<button type="button" class="rs-next-pill rs-next-${next.kind}" onclick="focusRepairScheduleCell(${idx}, ${next.colIdx})" title="Перейти к столбцу ${esc(next.code)} (${esc(next.dateStr)})">
+              <span class="rs-next-top"><strong>${esc(next.code)}</strong> · ${esc(next.dateStr)}</span>
+              <span class="rs-next-sub">${esc(next.relText)}</span>
+            </button>`
+          : '<span class="rs-next-empty">—</span>';
+
         return `
-          <tr class="repair-group-start">
-            <td class="col-idx" rowspan="2"><div class="rownum"><span>${rowNum}</span></div></td>
-            <td class="col-series" rowspan="2">${repairScheduleCell(`repair_schedule.objects.${idx}.series`, row.series || '', 'cell')}</td>
-            <td class="col-number" rowspan="2">${repairScheduleCell(`repair_schedule.objects.${idx}.number`, row.number || '', 'cell')}</td>
-            <td class="col-planfact">План</td>
+          <tr class="repair-group-start${zebraCls}">
+            <td class="col-idx rs-sticky rs-st-0" rowspan="2"><div class="rownum"><span>${rowNum}</span></div></td>
+            <td class="col-series rs-sticky rs-st-1" rowspan="2">${repairScheduleCell(`repair_schedule.objects.${idx}.series`, row.series || '', 'cell')}</td>
+            <td class="col-number rs-sticky rs-st-2" rowspan="2">${repairScheduleCell(`repair_schedule.objects.${idx}.number`, row.number || '', 'cell center rs-num-bold')}</td>
+            <td class="col-next rs-sticky rs-st-3" rowspan="2">${nextHtml}</td>
+            <td class="col-planfact rs-pf-plan rs-sticky rs-st-4 rs-sticky-edge">План</td>
             ${planCells}
           </tr>
-          <tr>
-            <td class="col-planfact">Факт</td>
+          <tr class="repair-group-fact${zebraCls}">
+            <td class="col-planfact rs-pf-fact rs-sticky rs-st-4 rs-sticky-edge">Факт</td>
             ${factCells}
           </tr>
         `;
       }).join('')
-    : `<tr><td colspan="${5 + columns.length}" class="empty-table-cell">Нет записей</td></tr>`;
+    : `<tr><td colspan="${5 + visibleStepIndices.length}" class="empty-table-cell">Нет записей</td></tr>`;
+
+  const hidePastLabel = repairScheduleHidePast
+    ? `Показать все${hiddenPastCount ? ` (+${hiddenPastCount})` : ''}`
+    : 'Скрыть прошедшие';
+
   return `
     <div class="section-head repair-schedule-head">
-      <div class="section-title">График ремонтов</div>
+      <div class="rs-head-left">
+        <div class="section-title">График ремонтов</div>
+        <div class="rs-legend">
+          <span class="rs-legend-item"><i class="rs-dot rs-dot-overdue"></i>Просрочен</span>
+          <span class="rs-legend-item"><i class="rs-dot rs-dot-soon"></i>≤ 30 дн.</span>
+          <span class="rs-legend-item"><i class="rs-dot rs-dot-next"></i>Ближайший</span>
+          <span class="rs-legend-item"><i class="rs-dot rs-dot-done"></i>Выполнен</span>
+        </div>
+      </div>
       <div class="row-actions">
+        <button type="button" class="${repairScheduleHidePast ? 'primary' : ''}" onclick="toggleRepairScheduleHidePast()">${esc(hidePastLabel)}</button>
         <button type="button" ${CAN_EDIT ? '' : 'disabled'} onclick="openRepairSchedulePeriodicity()">Периодичность</button>
       </div>
     </div>
     <div class="table-wrap repair-schedule-wrap">
       <table class="compact repair-schedule-table">
         <colgroup>
-          <col style="width:45px">
-          <col style="width:130px">
-          <col style="width:110px">
-          <col style="width:100px">
-          <col style="width:92px">
-          ${columns.map(() => '<col style="width:92px">').join('')}
+          <col style="width:42px">
+          <col style="width:112px">
+          <col style="width:82px">
+          <col style="width:156px">
+          <col style="width:68px">
+          ${visibleStepIndices.map(() => '<col style="width:94px">').join('')}
         </colgroup>
         <thead>
           <tr>${headerCells}</tr>
