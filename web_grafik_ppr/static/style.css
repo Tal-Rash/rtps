@@ -599,9 +599,11 @@
     .rs-dot-soon { background:#f59e0b; }
     .rs-dot-next { background:#2563eb; }
     .rs-dot-done { background:#cbd5e1; }
-    .repair-schedule-wrap { width:fit-content; max-width:100%; margin:0 auto; overflow-x:auto; border-radius:10px; }
-    .table-wrap > table.repair-schedule-table { width:max-content; min-width:960px; table-layout:fixed; border-collapse:separate; border-spacing:0; }
-    .repair-schedule-table th { white-space:normal; line-height:1.15; text-align:center; background:#f1f5f9; }
+    .repair-schedule-wrap { width:fit-content; max-width:100%; margin:0 auto; overflow-x:auto; border:none !important; border-radius:0 !important; background:transparent !important; }
+    .table-wrap > table.repair-schedule-table { width:max-content; min-width:960px; table-layout:fixed; border-collapse:separate; border-spacing:0; background:transparent; }
+    .repair-schedule-table th { white-space:normal; line-height:1.15; text-align:center; background:#f1f5f9; border-top:1px solid #cbd5e1; border-bottom:1px solid #cbd5e1; }
+    .repair-schedule-table thead tr > th:first-child { border-left:1px solid #cbd5e1; border-top-left-radius:10px; border-bottom-left-radius:10px; }
+    .repair-schedule-table thead tr > th:last-child { border-right:1px solid #cbd5e1; border-top-right-radius:10px; border-bottom-right-radius:10px; }
     .repair-schedule-table tbody tr { height:31px; }
     .repair-schedule-table .cell { height:31px; min-height:31px; font-variant-numeric:tabular-nums; }
     .repair-schedule-table .col-planfact { width:68px; text-align:center; font-size:13px !important; font-weight:700; }
@@ -626,12 +628,16 @@
     .repair-schedule-table .rs-st-3 { left:236px; }
     .repair-schedule-table .rs-st-4 { left:392px; }
     .repair-schedule-table .rs-sticky-edge { box-shadow:4px 0 8px -4px rgba(15,23,42,.18); }
-    /* Единый белый фон карточек локомотивов с ровным промежутком между ними */
+    /* Единый белый фон карточек локомотивов с чистым прозрачным промежутком без границ */
     .repair-schedule-table tbody tr td { background:#ffffff; }
     .repair-schedule-table tbody tr.repair-group-start > td { border-top:1px solid #cbd5e1; }
-    .repair-schedule-table tbody tr.repair-group-fact > td { border-bottom:1px solid #cbd5e1; }
-    .repair-schedule-table tbody tr.rs-gap-row { height:6px !important; }
-    .repair-schedule-table tbody tr.rs-gap-row > td { height:6px !important; padding:0 !important; background:#e8eef5 !important; border-left:none !important; border-right:none !important; }
+    .repair-schedule-table tbody tr.repair-group-start > td[rowspan="2"],
+    .repair-schedule-table tbody tr.repair-group-fact > td { border-bottom:1px solid #cbd5e1 !important; }
+    .repair-schedule-table tbody tr.repair-group-start > td:first-child { border-left:1px solid #cbd5e1; }
+    .repair-schedule-table tbody tr.repair-group-start > td:last-child,
+    .repair-schedule-table tbody tr.repair-group-fact > td:last-child { border-right:1px solid #cbd5e1 !important; }
+    .repair-schedule-table tbody tr.rs-gap-row { height:10px !important; background:transparent !important; }
+    .repair-schedule-table tbody tr.rs-gap-row > td { height:10px !important; padding:0 !important; background:transparent !important; border:none !important; box-shadow:none !important; }
     /* Цветовая иерархия по времени */
     .repair-schedule-table td.rs-cell-done .cell { color:#94a3b8; }
     .repair-schedule-table td.rs-fact-filled .cell { color:#334155; font-weight:700; }

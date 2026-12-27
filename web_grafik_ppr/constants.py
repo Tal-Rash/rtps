@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 # Константы и конфигурация для модуля График ППР
-APP_VERSION = "web-gpp-1.44"
+APP_VERSION = "web-gpp-1.45"
 
 # Месяцы на русском языке
 MONTHS_RU = [

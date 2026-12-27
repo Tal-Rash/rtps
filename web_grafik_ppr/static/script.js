@@ -1346,10 +1346,8 @@ function renderRepairSchedule(){
             </button>`
           : '<span class="rs-next-empty">—</span>';
 
-        // Небольшой визуальный промежуток между карточками локомотивов
-        const gapRow = idx > 0
-          ? `<tr class="rs-gap-row"><td colspan="${5 + visibleStepIndices.length}"></td></tr>`
-          : '';
+        // Прозрачный промежуток-воздух перед каждой карточкой локомотива (включая отступ от шапки)
+        const gapRow = `<tr class="rs-gap-row"><td colspan="${5 + visibleStepIndices.length}"></td></tr>`;
 
         return `
           ${gapRow}
