@@ -275,13 +275,9 @@
             <select id="wearChartMetric" style="width:180px"></select>
           </label>
           <button id="wearChartExportBtn" type="button" onclick="exportWearChartPng()">PNG</button>
-          <div class="wear-chart-legend">
-            <span class="wear-legend-item"><i class="wear-legend-line wear-legend-left"></i>Левая сторона</span>
-            <span class="wear-legend-item"><i class="wear-legend-line wear-legend-right"></i>Правая сторона</span>
-          </div>
         </div>
         <div class="wear-chart-shell">
-          <svg id="wearChartSvg" class="wear-chart-svg" viewBox="0 0 900 260" preserveAspectRatio="none" aria-label="График износа КП"></svg>
+          <canvas id="wearChartCanvas" class="wear-chart-canvas" aria-label="График износа КП"></canvas>
           <div id="wearChartEmpty" class="wear-chart-empty"></div>
         </div>
       </div>
@@ -438,6 +434,7 @@
   const LOCOMOTIVE_CHOICES = window.APP_CONFIG.LOCOMOTIVE_CHOICES;
 </script>
 <script src="{{APP_PREFIX}}/static/jszip.min.js"></script>
+<script src="{{APP_PREFIX}}/static/chart.umd.min.js"></script>
 <script src="{{APP_PREFIX}}/static/script.js?v={{APP_VERSION}}"></script>
   <script src="/help-modal.js"></script>
 </body>

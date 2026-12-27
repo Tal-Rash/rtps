@@ -1426,115 +1426,230 @@ function wearChartRepresentativeValue(metricKey, left, right){
   if (!hasLeft && hasRight) return right;
   return wearChartMetricWorseWhen(metricKey) === 'higher' ? Math.max(left, right) : Math.min(left, right);
 }
-function wearChartBuildSvg(points, metricKey, titlePrefix = ''){
-  const width = 900;
-  const height = 240;
-  const margin = { left: 64, right: 18, top: 30, bottom: 42 };
-  const plotWidth = width - margin.left - margin.right;
-  const plotHeight = height - margin.top - margin.bottom;
-  const colors = ['#2f6fed', '#e05a47'];
+// Экземпляры графиков Chart.js для корректного пересоздания без утечек памяти
+let wearMainChartInstance = null;
+let wearCardChartInstances = [];
+const WEAR_CHART_PALETTE = [
+  '#2563eb', '#e05a47', '#16a34a', '#9333ea', '#ea580c', '#0891b2',
+  '#db2777', '#4f46e5', '#65a30d', '#ca8a04', '#0d9488', '#64748b',
+];
 
-  const axisLabels = points.map(point => String(point?.measurement_date || '').trim()).filter(Boolean);
-  const chartSeries = [
-    {
-      label: 'Левая',
-      color: colors[0],
-      values: points.map(point => wearChartNumber(point?.metrics?.[metricKey]?.left)),
-    },
-    {
-      label: 'Правая',
-      color: colors[1],
-      values: points.map(point => wearChartNumber(point?.metrics?.[metricKey]?.right)),
-    },
-  ];
-  const values = chartSeries.flatMap(series => (series.values || []).filter(value => Number.isFinite(value)));
-  if (!axisLabels.length || !values.length) {
-    return {
-      svg: '',
-      emptyText: 'Для выбранной КП и показателя пока нет достаточных данных для графика.',
-      firstDate: axisLabels[0] ? formatWearDate(axisLabels[0]) : '',
-      lastDate: axisLabels[axisLabels.length - 1] ? formatWearDate(axisLabels[axisLabels.length - 1]) : '',
-    };
-  }
+// Преобразует HEX-цвет в rgba с заданной прозрачностью
+function wearHexToRgba(hex, alpha){
+  const clean = String(hex || '#2563eb').replace('#', '');
+  const num = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
-  let min = Math.min(...values);
-  let max = Math.max(...values);
-  if (min === max) {
-    min -= 1;
-    max += 1;
+// Форматирует разницу между левой и правой стороной для всплывающей подсказки
+function wearFormatDiff(left, right){
+  if (!Number.isFinite(left) || !Number.isFinite(right)) return '';
+  const diff = left - right;
+  const sign = diff > 0.0001 ? '+' : '';
+  return `${sign}${wearNumber(diff)} мм`;
+}
+
+// Освобождает основной график Chart.js перед повторной отрисовкой
+function destroyWearMainChart(){
+  if (wearMainChartInstance) {
+    wearMainChartInstance.destroy();
+    wearMainChartInstance = null;
   }
-  const pad = Math.max(0.5, (max - min) * 0.12);
-  min -= pad;
-  max += pad;
-  const scaleX = (index) => {
-    if (axisLabels.length === 1) return margin.left + plotWidth / 2;
-    return margin.left + (plotWidth * index) / (axisLabels.length - 1);
-  };
-  const scaleY = (value) => margin.top + ((max - value) * plotHeight) / (max - min);
-  const linePath = (series) => {
-    const segments = [];
-    let current = [];
-    (series.values || []).forEach((value, index) => {
-      if (!Number.isFinite(value)) {
-        if (current.length) {
-          segments.push(current);
-          current = [];
-        }
-        return;
-      }
-      current.push({ x: scaleX(index), y: scaleY(value) });
-    });
-    if (current.length) segments.push(current);
-    return segments.map(segment => segment.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' '));
-  };
-  const gridLines = [];
-  for (let i = 0; i <= 4; i += 1) {
-    const y = margin.top + (plotHeight * i) / 4;
-    const value = max - ((max - min) * i) / 4;
-    gridLines.push(`<line class="wear-chart-grid" x1="${margin.left}" y1="${y.toFixed(1)}" x2="${width - margin.right}" y2="${y.toFixed(1)}"></line>`);
-    gridLines.push(`<text class="wear-chart-label" x="${margin.left - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end">${esc(wearNumber(value))}</text>`);
-  }
-  const xLabelStep = Math.max(1, Math.ceil(axisLabels.length / 6));
-  const xLabels = axisLabels.map((label, index) => {
-    if (axisLabels.length > 1 && index % xLabelStep !== 0 && index !== axisLabels.length - 1) return '';
-    const x = scaleX(index);
-    const y = height - 16;
-    return `<text class="wear-chart-label" x="${x.toFixed(1)}" y="${y}" text-anchor="middle">${esc(formatWearDate(label) || label)}</text>`;
-  }).join('');
-  const pointsSvg = (series) => (series.values || []).map((value, index) => {
-    if (!Number.isFinite(value)) return '';
-    const cx = scaleX(index).toFixed(1);
-    const cy = scaleY(value).toFixed(1);
-    return `<circle class="wear-chart-dot" cx="${cx}" cy="${cy}" r="4.4" fill="#fff" stroke="${series.color}"></circle>`;
-  }).join('');
-  const pathSvg = (series) => linePath(series).map(d => `<path class="wear-chart-series" stroke="${series.color}" d="${d}"></path>`).join('');
-  const firstDate = axisLabels[0] ? formatWearDate(axisLabels[0]) : '';
-  const lastDate = axisLabels[axisLabels.length - 1] ? formatWearDate(axisLabels[axisLabels.length - 1]) : '';
-  const dateLabel = firstDate ? `${firstDate}${lastDate && lastDate !== firstDate ? ` — ${lastDate}` : ''}` : '';
-  const title = [titlePrefix, wearChartMetricLabel(metricKey), dateLabel].filter(Boolean).join(' · ');
-  const emptyText = axisLabels.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '';
+}
+
+// Освобождает графики карточек на странице «Графики»
+function destroyWearCardCharts(){
+  wearCardChartInstances.forEach(inst => {
+    try { inst.destroy(); } catch (_) {}
+  });
+  wearCardChartInstances = [];
+}
+
+// Создаёт единую конфигурацию Chart.js для графиков анализа износа КП
+function buildWearChartConfig({ labels, repairTypes = [], datasets, titleText = '', isPairMode = true, pairDetails = null }){
   return {
-    svg: `
-      <svg class="wear-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-label="${esc(title || 'График износа КП')}">
-        <rect x="0" y="0" width="${width}" height="${height}" fill="white"></rect>
-        <text class="wear-chart-title" x="${margin.left}" y="20">${esc(title || 'График износа КП')}</text>
-        ${gridLines.join('')}
-        <line class="wear-chart-axis" x1="${margin.left}" y1="${height - margin.bottom}" x2="${width - margin.right}" y2="${height - margin.bottom}"></line>
-        <line class="wear-chart-axis" x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${height - margin.bottom}"></line>
-        ${chartSeries.map(series => pathSvg(series)).join('')}
-        ${chartSeries.map(series => pointsSvg(series)).join('')}
-        ${xLabels}
-      </svg>
-    `,
-    emptyText,
-    firstDate,
-    lastDate,
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 220 },
+      interaction: {
+        mode: 'index',
+        intersect: false,
+      },
+      layout: {
+        padding: { top: 4, right: 10, bottom: 2, left: 2 },
+      },
+      plugins: {
+        title: {
+          display: Boolean(titleText),
+          text: titleText,
+          align: 'start',
+          color: '#102033',
+          font: { size: 13, weight: '700', family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+          padding: { top: 0, bottom: 8 },
+        },
+        legend: {
+          display: true,
+          position: 'top',
+          align: 'end',
+          labels: {
+            usePointStyle: true,
+            pointStyle: 'circle',
+            boxWidth: 8,
+            boxHeight: 8,
+            padding: 14,
+            color: '#475569',
+            font: { size: 12, weight: '500', family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+          },
+        },
+        tooltip: {
+          enabled: true,
+          backgroundColor: 'rgba(15, 23, 42, 0.94)',
+          titleColor: '#f8fafc',
+          bodyColor: '#e2e8f0',
+          footerColor: '#93c5fd',
+          borderColor: 'rgba(148, 163, 184, 0.25)',
+          borderWidth: 1,
+          padding: 10,
+          cornerRadius: 8,
+          displayColors: true,
+          boxPadding: 5,
+          titleFont: { size: 12, weight: '700', family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+          bodyFont: { size: 12, family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+          footerFont: { size: 12, weight: '600', family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+          callbacks: {
+            title(items){
+              if (!items.length) return '';
+              const idx = items[0].dataIndex;
+              const dateText = labels[idx] || '';
+              const repair = repairTypes[idx] ? ` · ${repairTypes[idx]}` : '';
+              return `${dateText}${repair}`;
+            },
+            label(ctx){
+              const val = ctx.parsed?.y;
+              if (!Number.isFinite(val)) return `${ctx.dataset.label}: —`;
+              // В режиме «Все КП» дополнительно показываем значения левой и правой стороны
+              if (!isPairMode && pairDetails && pairDetails[ctx.datasetIndex]) {
+                const detail = pairDetails[ctx.datasetIndex][ctx.dataIndex];
+                if (detail && (Number.isFinite(detail.left) || Number.isFinite(detail.right))) {
+                  const lTxt = Number.isFinite(detail.left) ? wearNumber(detail.left) : '—';
+                  const rTxt = Number.isFinite(detail.right) ? wearNumber(detail.right) : '—';
+                  return `${ctx.dataset.label}: ${wearNumber(val)} мм (Л: ${lTxt} / П: ${rTxt})`;
+                }
+              }
+              return `${ctx.dataset.label}: ${wearNumber(val)} мм`;
+            },
+            footer(items){
+              if (!isPairMode || items.length < 2) return '';
+              const idx = items[0].dataIndex;
+              const leftVal = datasets[0]?.data?.[idx];
+              const rightVal = datasets[1]?.data?.[idx];
+              const diffText = wearFormatDiff(leftVal, rightVal);
+              return diffText ? `Разница (Л − П): ${diffText}` : '';
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: {
+            color: 'rgba(226, 232, 240, 0.55)',
+            drawTicks: false,
+          },
+          border: { color: '#cbd5e1' },
+          ticks: {
+            color: '#64748b',
+            font: { size: 11, family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+            maxRotation: 0,
+            autoSkip: true,
+            autoSkipPadding: 18,
+            padding: 6,
+          },
+        },
+        y: {
+          grace: '12%',
+          grid: {
+            color: '#edf2f8',
+            drawTicks: false,
+          },
+          border: { display: false },
+          ticks: {
+            color: '#64748b',
+            font: { size: 11, family: 'system-ui, -apple-system, Segoe UI, sans-serif' },
+            padding: 8,
+            callback(value){
+              return wearNumber(value);
+            },
+          },
+        },
+      },
+    },
   };
 }
+
+// Формирует наборы данных (Левая / Правая сторона) для графика одной КП
+function buildPairDatasets(points, metricKey, ctx){
+  const leftVals = points.map(point => {
+    const v = wearChartNumber(point?.metrics?.[metricKey]?.left);
+    return Number.isFinite(v) ? v : null;
+  });
+  const rightVals = points.map(point => {
+    const v = wearChartNumber(point?.metrics?.[metricKey]?.right);
+    return Number.isFinite(v) ? v : null;
+  });
+
+  const makeGradient = (color) => {
+    if (!ctx) return wearHexToRgba(color, 0.1);
+    const grad = ctx.createLinearGradient(0, 0, 0, 240);
+    grad.addColorStop(0, wearHexToRgba(color, 0.16));
+    grad.addColorStop(1, wearHexToRgba(color, 0.0));
+    return grad;
+  };
+
+  return [
+    {
+      label: 'Левая сторона',
+      data: leftVals,
+      borderColor: '#2563eb',
+      backgroundColor: makeGradient('#2563eb'),
+      fill: true,
+      tension: 0.25,
+      spanGaps: true,
+      borderWidth: 2.5,
+      pointRadius: 4,
+      pointHoverRadius: 6.5,
+      pointBackgroundColor: '#ffffff',
+      pointBorderColor: '#2563eb',
+      pointBorderWidth: 2.2,
+    },
+    {
+      label: 'Правая сторона',
+      data: rightVals,
+      borderColor: '#e05a47',
+      backgroundColor: makeGradient('#e05a47'),
+      fill: true,
+      tension: 0.25,
+      spanGaps: true,
+      borderWidth: 2.5,
+      pointRadius: 4,
+      pointHoverRadius: 6.5,
+      pointBackgroundColor: '#ffffff',
+      pointBorderColor: '#e05a47',
+      pointBorderWidth: 2.2,
+    },
+  ];
+}
+
 function renderWearChartsGrid(){
   const grid = document.getElementById('wearChartsGrid');
   const empty = document.getElementById('wearChartsEmpty');
   if (!grid || !empty) return;
+  destroyWearCardCharts();
   const metricKey = wearChartSelectedMetric();
   const metricLabel = wearChartMetricLabel(metricKey);
   if (!wearChartPairs.length) {
@@ -1543,30 +1658,63 @@ function renderWearChartsGrid(){
     return;
   }
   empty.textContent = '';
-  grid.innerHTML = wearChartPairs.map(pair => {
+
+  const prepared = wearChartPairs.map((pair, idx) => {
     const pairValue = String(pair.wheel_pair || '').trim();
     const points = Array.isArray(pair.points) ? pair.points : [];
-    const chart = wearChartBuildSvg(points, metricKey, `КП ${pairValue || '—'}`);
-    const subtitle = chart.firstDate
-      ? `${metricLabel} · ${chart.firstDate}${chart.lastDate && chart.lastDate !== chart.firstDate ? ` — ${chart.lastDate}` : ''}`
+    const axisDates = points.map(point => String(point?.measurement_date || '').trim()).filter(Boolean);
+    const firstDate = axisDates[0] ? formatWearDate(axisDates[0]) : '';
+    const lastDate = axisDates[axisDates.length - 1] ? formatWearDate(axisDates[axisDates.length - 1]) : '';
+    const subtitle = firstDate
+      ? `${metricLabel} · ${firstDate}${lastDate && lastDate !== firstDate ? ` — ${lastDate}` : ''}`
       : metricLabel;
-    return `
-      <article class="wear-chart-card">
-        <div class="wear-chart-card-head">
-          <div>
-            <div class="wear-chart-card-title">КП ${esc(pairValue || '—')}</div>
-            <div class="wear-chart-card-subtitle">${esc(subtitle)}</div>
-          </div>
-          <div class="wear-chart-card-count">${points.length ? `${points.length} зам.` : 'нет данных'}</div>
+    const hasData = points.some(point =>
+      Number.isFinite(wearChartNumber(point?.metrics?.[metricKey]?.left)) ||
+      Number.isFinite(wearChartNumber(point?.metrics?.[metricKey]?.right))
+    );
+    const emptyText = !axisDates.length || !hasData
+      ? 'Для выбранной КП и показателя пока нет данных.'
+      : (axisDates.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '');
+    return { idx, pairValue, points, subtitle, hasData, emptyText };
+  });
+
+  grid.innerHTML = prepared.map(item => `
+    <article class="wear-chart-card">
+      <div class="wear-chart-card-head">
+        <div>
+          <div class="wear-chart-card-title">КП ${esc(item.pairValue || '—')}</div>
+          <div class="wear-chart-card-subtitle">${esc(item.subtitle)}</div>
         </div>
-        <div class="wear-chart-shell wear-chart-shell--card">
-          ${chart.svg || ''}
-          <div class="wear-chart-empty">${esc(chart.emptyText || '')}</div>
-        </div>
-      </article>
-    `;
-  }).join('');
+        <div class="wear-chart-card-count">${item.points.length ? `${item.points.length} зам.` : 'нет данных'}</div>
+      </div>
+      <div class="wear-chart-shell wear-chart-shell--card">
+        <canvas id="wearCardChart_${item.idx}" class="wear-chart-canvas" aria-label="График КП ${esc(item.pairValue || '')}"></canvas>
+        <div class="wear-chart-empty">${esc(item.emptyText)}</div>
+      </div>
+    </article>
+  `).join('');
+
+  if (typeof Chart === 'undefined') return;
+
+  prepared.forEach(item => {
+    if (!item.hasData) return;
+    const canvas = document.getElementById(`wearCardChart_${item.idx}`);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const labels = item.points.map(p => formatWearDate(p?.measurement_date) || String(p?.measurement_date || ''));
+    const repairTypes = item.points.map(p => String(p?.repair_type || '').trim());
+    const datasets = buildPairDatasets(item.points, metricKey, ctx);
+    const cfg = buildWearChartConfig({
+      labels,
+      repairTypes,
+      datasets,
+      titleText: '',
+      isPairMode: true,
+    });
+    wearCardChartInstances.push(new Chart(ctx, cfg));
+  });
 }
+
 function renderWearChartControls(){
   const modeSelect = document.getElementById('wearChartMode');
   const pairSelect = document.getElementById('wearChartPair');
@@ -1604,46 +1752,43 @@ function renderWearChartControls(){
     }
     wearChartMetricChoice = String(metricSelect.value || previous || '').trim();
   }
-  const legend = document.querySelector('.wear-chart-legend');
-  if (legend) {
-    legend.innerHTML = wearChartMode === 'all'
-      ? wearChartPairs.map((item, index) => {
-          const value = String(item.wheel_pair || '').trim();
-          const colors = ['#2f6fed','#e05a47','#2aa36b','#b26ce0','#f0a23a','#0f9a9a','#9b5cf4','#d84f7a','#4c647f','#7b8fa6','#1f7a3a','#9c4f00'];
-          const color = colors[index % colors.length];
-          return `<span class="wear-legend-item"><i class="wear-legend-line" style="color:${color}"></i>КП ${esc(value)}</span>`;
-        }).join('')
-      : `
-        <span class="wear-legend-item"><i class="wear-legend-line wear-legend-left"></i>Левая сторона</span>
-        <span class="wear-legend-item"><i class="wear-legend-line wear-legend-right"></i>Правая сторона</span>
-      `;
-  }
 }
+
 function renderWearChart(){
-  const svg = document.getElementById('wearChartSvg');
+  const canvas = document.getElementById('wearChartCanvas');
   const empty = document.getElementById('wearChartEmpty');
-  if (!svg || !empty) return;
+  if (!canvas || !empty) return;
+  destroyWearMainChart();
+  if (typeof Chart === 'undefined') {
+    empty.textContent = 'Библиотека графиков не загружена.';
+    return;
+  }
+
   const metricKey = wearChartSelectedMetric();
   const metricLabel = wearChartMetricLabel(metricKey);
   const mode = wearChartModeValue();
-  const width = 900;
-  const height = 260;
-  const margin = { left: 64, right: 18, top: 30, bottom: 42 };
-  const plotWidth = width - margin.left - margin.right;
-  const plotHeight = height - margin.top - margin.bottom;
-  const colors = ['#2f6fed','#e05a47','#2aa36b','#b26ce0','#f0a23a','#0f9a9a','#9b5cf4','#d84f7a','#4c647f','#7b8fa6','#1f7a3a','#9c4f00'];
-  let chartSeries = [];
-  let axisLabels = [];
+  const ctx = canvas.getContext('2d');
+
   if (mode === 'all') {
     const dateSet = new Set();
+    const repairByDate = new Map();
     wearChartPairs.forEach(pair => {
       (pair.points || []).forEach(point => {
         const date = String(point?.measurement_date || '').trim();
-        if (date) dateSet.add(date);
+        if (date) {
+          dateSet.add(date);
+          if (!repairByDate.has(date) && point?.repair_type) {
+            repairByDate.set(date, String(point.repair_type).trim());
+          }
+        }
       });
     });
-    axisLabels = [...dateSet].sort();
-    chartSeries = wearChartPairs.map((pair, index) => {
+    const rawDates = [...dateSet].sort();
+    const labels = rawDates.map(d => formatWearDate(d) || d);
+    const repairTypes = rawDates.map(d => repairByDate.get(d) || '');
+    const pairDetails = [];
+
+    const datasets = wearChartPairs.map((pair, index) => {
       const pointMap = new Map();
       (pair.points || []).forEach(point => {
         const date = String(point?.measurement_date || '').trim();
@@ -1653,122 +1798,84 @@ function renderWearChart(){
           right: wearChartNumber(point?.metrics?.[metricKey]?.right),
         });
       });
+      const color = WEAR_CHART_PALETTE[index % WEAR_CHART_PALETTE.length];
+      const details = rawDates.map(date => pointMap.get(date) || { left: NaN, right: NaN });
+      pairDetails.push(details);
       return {
-        pair: String(pair.wheel_pair || '').trim(),
-        color: colors[index % colors.length],
-        values: axisLabels.map(date => {
-          const current = pointMap.get(date) || {};
-          return wearChartRepresentativeValue(metricKey, current.left, current.right);
+        label: `КП ${String(pair.wheel_pair || '').trim()}`,
+        data: details.map(item => {
+          const val = wearChartRepresentativeValue(metricKey, item.left, item.right);
+          return Number.isFinite(val) ? val : null;
         }),
+        borderColor: color,
+        backgroundColor: color,
+        fill: false,
+        tension: 0.22,
+        spanGaps: true,
+        borderWidth: 2.3,
+        pointRadius: 3.6,
+        pointHoverRadius: 6,
+        pointBackgroundColor: '#ffffff',
+        pointBorderColor: color,
+        pointBorderWidth: 2,
       };
     });
-  } else {
-    const pairValue = wearChartSelectedPair();
-    const pairData = wearChartPairs.find(item => String(item.wheel_pair || '').trim() === pairValue) || wearChartPairs[0] || null;
-    const points = Array.isArray(pairData?.points) ? pairData.points : [];
-    axisLabels = points.map(point => String(point?.measurement_date || '').trim()).filter(Boolean);
-    chartSeries = [
-      {
-        pair: pairValue,
-        color: '#2f6fed',
-        values: points.map(point => wearChartNumber(point?.metrics?.[metricKey]?.left)),
-        side: 'left',
-      },
-      {
-        pair: pairValue,
-        color: '#e05a47',
-        values: points.map(point => wearChartNumber(point?.metrics?.[metricKey]?.right)),
-        side: 'right',
-      },
-    ];
-    if (!pairData || !axisLabels.length) {
-      svg.innerHTML = '';
-      empty.textContent = 'Для выбранной КП и показателя пока нет достаточных данных для графика.';
+
+    const hasAnyValue = datasets.some(ds => ds.data.some(v => Number.isFinite(v)));
+    if (!rawDates.length || !hasAnyValue) {
+      empty.textContent = 'Для общего графика пока недостаточно данных.';
       return;
     }
-  }
-  const values = chartSeries.flatMap(series => (series.values || []).filter(value => Number.isFinite(value)));
-  if (!axisLabels.length || !values.length) {
-    svg.innerHTML = '';
-    empty.textContent = mode === 'all'
-      ? 'Для общего графика пока недостаточно данных.'
-      : 'Для выбранной КП и показателя пока нет достаточных данных для графика.';
+
+    const firstDate = labels[0] || '';
+    const lastDate = labels[labels.length - 1] || '';
+    const dateRange = firstDate ? `${firstDate}${lastDate && lastDate !== firstDate ? ` — ${lastDate}` : ''}` : '';
+    const cfg = buildWearChartConfig({
+      labels,
+      repairTypes,
+      datasets,
+      titleText: [metricLabel, 'Все КП', dateRange].filter(Boolean).join(' · '),
+      isPairMode: false,
+      pairDetails,
+    });
+    wearMainChartInstance = new Chart(ctx, cfg);
+    empty.textContent = rawDates.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '';
     return;
   }
-  let min = Math.min(...values);
-  let max = Math.max(...values);
-  if (min === max) {
-    min -= 1;
-    max += 1;
+
+  // Режим «Одна КП»
+  const pairValue = wearChartSelectedPair();
+  const pairData = wearChartPairs.find(item => String(item.wheel_pair || '').trim() === pairValue) || wearChartPairs[0] || null;
+  const points = Array.isArray(pairData?.points) ? pairData.points : [];
+  const rawDates = points.map(point => String(point?.measurement_date || '').trim()).filter(Boolean);
+  const datasets = buildPairDatasets(points, metricKey, ctx);
+  const hasAnyValue = datasets.some(ds => ds.data.some(v => Number.isFinite(v)));
+
+  if (!pairData || !rawDates.length || !hasAnyValue) {
+    empty.textContent = 'Для выбранной КП и показателя пока нет достаточных данных для графика.';
+    return;
   }
-  const pad = Math.max(0.5, (max - min) * 0.12);
-  min -= pad;
-  max += pad;
-  const scaleX = (index) => {
-    if (axisLabels.length === 1) return margin.left + plotWidth / 2;
-    return margin.left + (plotWidth * index) / (axisLabels.length - 1);
-  };
-  const scaleY = (value) => margin.top + ((max - value) * plotHeight) / (max - min);
-  const linePath = (series) => {
-    const segments = [];
-    let current = [];
-    (series.values || []).forEach((value, index) => {
-      if (!Number.isFinite(value)) {
-        if (current.length) {
-          segments.push(current);
-          current = [];
-        }
-        return;
-      }
-      current.push({ x: scaleX(index), y: scaleY(value) });
-    });
-    if (current.length) segments.push(current);
-    return segments.map(segment => segment.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' '));
-  };
-  const gridLines = [];
-  for (let i = 0; i <= 4; i += 1) {
-    const y = margin.top + (plotHeight * i) / 4;
-    const value = max - ((max - min) * i) / 4;
-    gridLines.push(`<line class="wear-chart-grid" x1="${margin.left}" y1="${y.toFixed(1)}" x2="${width - margin.right}" y2="${y.toFixed(1)}"></line>`);
-    gridLines.push(`<text class="wear-chart-label" x="${margin.left - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end">${esc(wearNumber(value))}</text>`);
-  }
-  const xLabelStep = Math.max(1, Math.ceil(axisLabels.length / 6));
-  const xLabels = axisLabels.map((label, index) => {
-    if (axisLabels.length > 1 && index % xLabelStep !== 0 && index !== axisLabels.length - 1) return '';
-    const x = scaleX(index);
-    const y = height - 16;
-    return `<text class="wear-chart-label" x="${x.toFixed(1)}" y="${y}" text-anchor="middle">${esc(formatWearDate(label) || label)}</text>`;
-  }).join('');
-  const pointsSvg = (series) => (series.values || []).map((value, index) => {
-    if (!Number.isFinite(value)) return '';
-    const cx = scaleX(index).toFixed(1);
-    const cy = scaleY(value).toFixed(1);
-    return `<circle class="wear-chart-dot" cx="${cx}" cy="${cy}" r="4.4" fill="#fff" stroke="${series.color}"></circle>`;
-  }).join('');
-  const pathSvg = (series) => linePath(series).map(d => `<path class="wear-chart-series" stroke="${series.color}" d="${d}"></path>`).join('');
-  const firstDate = axisLabels[0] ? formatWearDate(axisLabels[0]) : '';
-  const lastDate = axisLabels[axisLabels.length - 1] ? formatWearDate(axisLabels[axisLabels.length - 1]) : '';
-  const modeLabel = mode === 'all' ? 'Все КП' : `КП ${esc(wearChartSelectedPair())}`;
-  svg.innerHTML = `
-    <rect x="0" y="0" width="${width}" height="${height}" fill="white"></rect>
-    <text class="wear-chart-title" x="${margin.left}" y="20">${esc(metricLabel)} · ${esc(modeLabel)} · ${esc(firstDate)}${lastDate && lastDate !== firstDate ? ` — ${esc(lastDate)}` : ''}</text>
-    ${gridLines.join('')}
-    <line class="wear-chart-axis" x1="${margin.left}" y1="${height - margin.bottom}" x2="${width - margin.right}" y2="${height - margin.bottom}"></line>
-    <line class="wear-chart-axis" x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${height - margin.bottom}"></line>
-    ${chartSeries.map(series => pathSvg(series)).join('')}
-    ${chartSeries.map(series => pointsSvg(series)).join('')}
-    ${xLabels}
-  `;
-  if (mode === 'all') {
-    empty.textContent = axisLabels.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '';
-  } else {
-    empty.textContent = axisLabels.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '';
-  }
+
+  const labels = points.map(point => formatWearDate(point?.measurement_date) || String(point?.measurement_date || ''));
+  const repairTypes = points.map(point => String(point?.repair_type || '').trim());
+  const firstDate = labels[0] || '';
+  const lastDate = labels[labels.length - 1] || '';
+  const dateRange = firstDate ? `${firstDate}${lastDate && lastDate !== firstDate ? ` — ${lastDate}` : ''}` : '';
+  const cfg = buildWearChartConfig({
+    labels,
+    repairTypes,
+    datasets,
+    titleText: [metricLabel, `КП ${pairValue || '—'}`, dateRange].filter(Boolean).join(' · '),
+    isPairMode: true,
+  });
+  wearMainChartInstance = new Chart(ctx, cfg);
+  empty.textContent = rawDates.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '';
 }
+
 function refreshWearChart(){
   renderWearChartControls();
   if (document.getElementById('wearChartsGrid')) renderWearChartsGrid();
-  if (document.getElementById('wearChartSvg')) renderWearChart();
+  if (document.getElementById('wearChartCanvas')) renderWearChart();
   if (document.getElementById('wearBody')) renderWearAnalysisTable();
   applyWearPageView();
   writeWearPageState();
@@ -1793,56 +1900,74 @@ function openWearChartsPage(){
   window.location.href = `${API}/wear-charts${params.toString() ? `?${params.toString()}` : ''}`;
 }
 async function exportWearChartPng(){
-  const svg = document.getElementById('wearChartSvg');
-  if (!svg || !svg.innerHTML.trim()) return;
   const status = document.getElementById('wearStatus');
-  try {
-    const clone = svg.cloneNode(true);
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    const markup = new XMLSerializer().serializeToString(clone);
-    const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    const viewBox = svg.getAttribute('viewBox') || '0 0 900 260';
-    const parts = viewBox.split(/\s+/).map(Number);
-    const width = Number.isFinite(parts[2]) ? parts[2] : 900;
-    const height = Number.isFinite(parts[3]) ? parts[3] : 260;
-    const scale = 2;
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(url);
+  const mainCanvas = document.getElementById('wearChartCanvas');
+  const downloadCanvas = (canvasEl) => {
+    canvasEl.toBlob((pngBlob) => {
+      if (!pngBlob) {
         if (status) status.textContent = 'Не удалось создать PNG';
         return;
       }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(pngBlob);
+      a.download = `wear-analysis-${wearSelectedLoco || 'chart'}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      if (status) status.textContent = 'График сохранён в PNG';
+    }, 'image/png');
+  };
+
+  try {
+    // Экспорт основного графика на вкладке «Анализ износа»
+    if (mainCanvas && wearMainChartInstance) {
+      const out = document.createElement('canvas');
+      out.width = mainCanvas.width;
+      out.height = mainCanvas.height;
+      const ctx = out.getContext('2d');
+      if (!ctx) return;
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(scale, scale);
-      ctx.drawImage(img, 0, 0, width, height);
-      canvas.toBlob((pngBlob) => {
-        URL.revokeObjectURL(url);
-        if (!pngBlob) {
-          if (status) status.textContent = 'Не удалось создать PNG';
-          return;
-        }
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(pngBlob);
-        a.download = `wear-analysis-${wearSelectedLoco || 'chart'}.png`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        if (status) status.textContent = 'График сохранён в PNG';
-      }, 'image/png');
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      if (status) status.textContent = 'Не удалось создать PNG';
-    };
-    img.src = url;
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(mainCanvas, 0, 0);
+      downloadCanvas(out);
+      return;
+    }
+
+    // Экспорт сетки карточек на странице «Графики» в единое изображение PNG
+    if (wearCardChartInstances.length) {
+      const cards = wearCardChartInstances
+        .map(inst => ({
+          canvas: inst.canvas,
+          title: inst.canvas?.closest('.wear-chart-card')?.querySelector('.wear-chart-card-title')?.textContent?.trim() || '',
+        }))
+        .filter(item => item.canvas && item.canvas.width > 0 && item.canvas.height > 0);
+      if (!cards.length) return;
+      const cols = Math.min(2, cards.length);
+      const rows = Math.ceil(cards.length / cols);
+      const pad = 24;
+      const titleH = 30;
+      const cellW = Math.max(...cards.map(c => c.canvas.width));
+      const cellH = Math.max(...cards.map(c => c.canvas.height));
+      const out = document.createElement('canvas');
+      out.width = cols * cellW + (cols + 1) * pad;
+      out.height = rows * (cellH + titleH) + (rows + 1) * pad;
+      const ctx = out.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.font = 'bold 20px system-ui, -apple-system, Segoe UI, sans-serif';
+      ctx.fillStyle = '#102033';
+      cards.forEach((item, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const x = pad + col * (cellW + pad);
+        const y = pad + row * (cellH + titleH + pad);
+        if (item.title) ctx.fillText(item.title, x + 4, y + 20);
+        ctx.drawImage(item.canvas, x, y + titleH);
+      });
+      downloadCanvas(out);
+    }
   } catch (error) {
     if (status) status.textContent = error.message || 'Не удалось создать PNG';
   }
@@ -2939,7 +3064,7 @@ document.getElementById('wearChartPair')?.addEventListener('change', e => {
 document.getElementById('wearChartMetric')?.addEventListener('change', e => {
   wearChartMetricChoice = String(e.target?.value || '').trim();
   writeWearPageState();
-  renderWearChart();
+  refreshWearChart();
 });
 document.getElementById('archiveLocomotive')?.addEventListener('change', loadArchive);
 document.getElementById('archiveSearch')?.addEventListener('input', loadArchive);
@@ -3054,7 +3179,7 @@ if (document.getElementById('inputTable')) {
     switchTab('kp');
   }
 }
-if (document.getElementById('wearChartSvg') || document.getElementById('wearChartsGrid')) {
+if (document.getElementById('wearChartCanvas') || document.getElementById('wearChartsGrid')) {
   loadWearAnalysis().catch(() => undefined);
 }
 
