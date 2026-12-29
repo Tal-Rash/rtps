@@ -1224,6 +1224,29 @@ def ensure_import_locomotive(cur: sqlite3.Cursor, series: str, locomotive: str, 
         cur.execute("INSERT OR IGNORE INTO kp_data (locomotive, r, c, v) VALUES (?, ?, 1, ?)", (locomotive, index, str(index + 1)))
 
 
+def load_archive_measurement_counts() -> dict[str, int]:
+    """Возвращает количество уникальных замеров в архиве по каждому локомотиву."""
+    counts: dict[str, int] = {}
+    with DB_LOCK, connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT locomotive, COUNT(*) AS cnt
+            FROM (
+                SELECT DISTINCT y, measurement_date, locomotive, repair_type
+                FROM archive_data
+                WHERE TRIM(COALESCE(locomotive, '')) <> ''
+                  AND TRIM(COALESCE(measurement_date, '')) <> ''
+            )
+            GROUP BY locomotive
+            """
+        ).fetchall()
+    for row in rows:
+        loco = text(row["locomotive"]).strip()
+        if loco:
+            counts[loco] = int(row["cnt"] or 0)
+    return counts
+
+
 def load_archive_rows(locomotive: str = "", search_text: str = "", sort_desc: bool = True) -> list[dict]:
     locomotive = text(locomotive).strip()
     search_text = text(search_text).strip().lower()

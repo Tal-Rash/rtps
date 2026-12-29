@@ -52,6 +52,7 @@ from storage import (
     create_kp_data_version,
     delete_archive_measurement,
     ensure_db,
+    load_archive_measurement_counts,
     load_archive_rows,
     load_kp_versions,
     load_kp_view,
@@ -283,7 +284,7 @@ async def get_archive(request: Request, locomotive: str = "", search: str = "", 
     if not auth_ok:
         return Response("Unauthorized", status_code=401)
     rows = load_archive_rows(locomotive.strip(), search.strip(), sort.strip().lower() != "asc")
-    return json_response({"rows": rows})
+    return json_response({"rows": rows, "counts": load_archive_measurement_counts()})
 
 
 @app.post("/api/archive")

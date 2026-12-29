@@ -1144,17 +1144,26 @@ function parsePositiveInt(value){
   const n = parseInt(String(value ?? '').trim(), 10);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
+// Количество замеров в архиве по номеру локомотива (для выпадающего списка)
+let archiveLocomotiveCounts = null;
+
 function renderArchiveLocomotives(){
   const select = document.getElementById('archiveLocomotive');
   const items = LOCOMOTIVE_CHOICES || [];
   const current = select?.value || '';
   if (!select) return;
+  const hasCounts = archiveLocomotiveCounts && typeof archiveLocomotiveCounts === 'object';
+  const totalCount = hasCounts
+    ? Object.values(archiveLocomotiveCounts).reduce((sum, n) => sum + (Number(n) || 0), 0)
+    : null;
+  const allLabel = hasCounts ? `Все локомотивы (${totalCount})` : 'Все локомотивы';
   select.innerHTML = items.length
-    ? ['<option value="">Все локомотивы</option>']
+    ? [`<option value="">${esc(allLabel)}</option>`]
         .concat(items.map(x => {
           const number = String(x.number || '').trim();
           const label = String(x.label || number || '').trim();
-          return `<option value="${esc(number)}">${esc(label)}</option>`;
+          const countText = hasCounts ? ` (${Number(archiveLocomotiveCounts[number] || 0)})` : '';
+          return `<option value="${esc(number)}">${esc(label)}${esc(countText)}</option>`;
         }))
         .join('')
     : '<option value="">Нет локомотивов в справочнике</option>';
@@ -2740,6 +2749,10 @@ async function loadArchive(){
     return;
   }
   const payload = await res.json();
+  if (payload.counts && typeof payload.counts === 'object') {
+    archiveLocomotiveCounts = payload.counts;
+    renderArchiveLocomotives();
+  }
   archiveRows = (payload.rows || []).map((row) => ({
     ...row,
     repair_type: normalizeRepairType(row.repair_type),
