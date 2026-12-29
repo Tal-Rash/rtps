@@ -2081,8 +2081,11 @@ function refreshWearChart(){
 }
 function openWearChartsPage(){
   const loco = String(document.getElementById('wearLocomotive')?.value || wearSelectedLoco || '').trim();
-  const dateFrom = String(document.getElementById('wearDateFrom')?.value || wearDateFrom || '').trim();
-  const dateTo = String(document.getElementById('wearDateTo')?.value || wearDateTo || '').trim();
+  const dateFromInput = document.getElementById('wearDateFrom');
+  const dateToInput = document.getElementById('wearDateTo');
+  // Берём актуальное значение поля даты (включая пустое при очистке)
+  const dateFrom = dateFromInput ? String(dateFromInput.value ?? '').trim() : String(wearDateFrom || '').trim();
+  const dateTo = dateToInput ? String(dateToInput.value ?? '').trim() : String(wearDateTo || '').trim();
   const mode = wearChartModeValue();
   wearSelectedLoco = loco;
   wearDateFrom = dateFrom;
@@ -2178,8 +2181,9 @@ async function loadWearAnalysis(nextLoco = ''){
   const dateToInput = document.getElementById('wearDateTo');
   const refreshBtn = document.getElementById('wearRefreshBtn');
   const loco = String(nextLoco || select?.value || wearSelectedLoco || state?.locomotive || kpSelectedLoco || '').trim();
-  const dateFrom = String(dateFromInput?.value || wearDateFrom || '').trim();
-  const dateTo = String(dateToInput?.value || wearDateTo || '').trim();
+  // Если поле даты есть в DOM, используем именно его значение (чтобы очистка даты не восстанавливала старое значение)
+  const dateFrom = dateFromInput ? String(dateFromInput.value ?? '').trim() : String(wearDateFrom || '').trim();
+  const dateTo = dateToInput ? String(dateToInput.value ?? '').trim() : String(wearDateTo || '').trim();
   if (select && loco) select.value = loco;
   if (dateFromInput) dateFromInput.value = dateFrom;
   if (dateToInput) dateToInput.value = dateTo;
@@ -2203,8 +2207,10 @@ async function loadWearAnalysis(nextLoco = ''){
     }
     const payload = await res.json();
     wearSelectedLoco = payload.locomotive || loco;
-    wearDateFrom = payload.date_from || dateFrom;
-    wearDateTo = payload.date_to || dateTo;
+    wearDateFrom = payload.date_from !== undefined && payload.date_from !== null ? String(payload.date_from).trim() : dateFrom;
+    wearDateTo = payload.date_to !== undefined && payload.date_to !== null ? String(payload.date_to).trim() : dateTo;
+    if (dateFromInput) dateFromInput.value = wearDateFrom;
+    if (dateToInput) dateToInput.value = wearDateTo;
     wearRows = payload.rows || [];
     wearNorms = payload.norms || {};
     wearChartPairs = Array.isArray(payload.chart?.pairs) ? payload.chart.pairs : [];
@@ -3315,6 +3321,11 @@ if (window.WEAR_DEFAULT_LOCOMOTIVE) {
     if (!wearSelectedLoco && savedWearState.locomotive) wearSelectedLoco = String(savedWearState.locomotive).trim();
     if (!wearDateFrom && savedWearState.dateFrom) wearDateFrom = String(savedWearState.dateFrom).trim();
     if (!wearDateTo && savedWearState.dateTo) wearDateTo = String(savedWearState.dateTo).trim();
+    // Подставляем восстановленные даты в поля DOM до первой загрузки анализа
+    const dfEl = document.getElementById('wearDateFrom');
+    const dtEl = document.getElementById('wearDateTo');
+    if (dfEl && !dfEl.value && wearDateFrom) dfEl.value = wearDateFrom;
+    if (dtEl && !dtEl.value && wearDateTo) dtEl.value = wearDateTo;
     if (savedWearState.mode) wearChartMode = String(savedWearState.mode).trim() === 'all' ? 'all' : wearChartMode;
     if (savedWearState.pair) wearChartPairChoice = String(savedWearState.pair).trim();
     if (savedWearState.metric) wearChartMetricChoice = String(savedWearState.metric).trim();
