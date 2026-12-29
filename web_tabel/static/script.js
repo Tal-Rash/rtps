@@ -525,6 +525,50 @@ function replaceCellDecimalDotInDom(el, normalized) {
   }
 }
 
+/**
+ * Мгновенно обновляет цветовую подсветку ячейки дня в табеле при вводе значения.
+ */
+function updateTabelDayCellStyle(el, dayNum, val) {
+  const td = el && el.closest ? el.closest('td') : null;
+  if (!td) return;
+  const year = parseInt(appState.year, 10);
+  const month = parseInt(appState.month, 10);
+  const d = parseInt(dayNum, 10);
+  const isWeekend = [0, 6].includes(new Date(year, month - 1, d).getDay());
+  let isH = false, isT = false;
+  if (appState.system_dates) {
+    isT = (appState.system_dates.transfer || []).some(date => date[0] === month && date[1] === d);
+    isH = (appState.system_dates.holiday || []).some(date => date[0] === month && date[1] === d);
+  }
+  const cleanVal = String(val || '').trim().toUpperCase();
+
+  // Сбрасываем предыдущие цветовые классы и inline-стили, сохраняя служебные (active-td, selected, excluded)
+  td.classList.remove('bg-vacation', 'bg-trip', 'bg-ill', 'bg-absence', 'bg-work-weekend', 'bg-holiday', 'bg-weekend');
+  td.style.removeProperty('background-color');
+  el.style.removeProperty('color');
+
+  if (cleanVal === 'О' || cleanVal === 'ДО' || cleanVal === 'ОВ') {
+    td.classList.add('bg-vacation');
+  } else if (cleanVal === 'К' || cleanVal === 'У') {
+    td.classList.add('bg-trip');
+  } else if (cleanVal === 'Б' || cleanVal === 'БН') {
+    td.classList.add('bg-ill');
+  } else if (cleanVal === 'А') {
+    td.classList.add('bg-absence');
+  } else if ((isWeekend || isH || isT) && cleanVal !== '' && cleanVal !== 'В' && cleanVal !== 'B') {
+    td.classList.add('bg-work-weekend');
+    td.style.setProperty('background-color', '#B3E5FC', 'important');
+  } else if (isH) {
+    td.classList.add('bg-holiday');
+  } else if (isWeekend || isT || cleanVal === 'В' || cleanVal === 'B') {
+    td.classList.add('bg-weekend');
+  }
+
+  if (cleanVal === 'В' || cleanVal === 'B') {
+    el.style.setProperty('color', 'rgba(16, 32, 51, 0.2)', 'important');
+  }
+}
+
 function cellEdited(tabNum, c, el) {
   if (!appState.timesheet[tabNum]) appState.timesheet[tabNum] = {};
   const raw = el.innerText.trim();
@@ -533,6 +577,7 @@ function cellEdited(tabNum, c, el) {
     replaceCellDecimalDotInDom(el, normalized);
   }
   appState.timesheet[tabNum][c] = normalized;
+  updateTabelDayCellStyle(el, c, normalized);
   markDirty(true);
 }
 
@@ -545,6 +590,7 @@ function cellBlurred(tabNum, c, el) {
     appState.timesheet[tabNum][c] = normalized;
     markDirty(true);
   }
+  updateTabelDayCellStyle(el, c, normalized);
   // После завершения ввода в ячейку пересчитываем продление отпуска (на случай ввода или удаления 'Б'/'БН')
   applyVacations();
 }

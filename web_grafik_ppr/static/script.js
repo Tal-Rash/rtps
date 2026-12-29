@@ -98,11 +98,23 @@ function closeErrorModal(){
   modal.classList.remove('visible');
   modal.setAttribute('aria-hidden', 'true');
 }
+function hasUnsavedStateChanges(){
+  if (!CAN_EDIT || !appState) return false;
+  if (savedAppState) {
+    // Проверяем изменения не только в месячном графике, но и в Графике ремонтов, нормах, актах и примечаниях
+    const keys = ['months', 'repair_schedule', 'norms', 'acts', 'notes'];
+    return keys.some((k) => JSON.stringify(appState[k] ?? null) !== JSON.stringify(savedAppState[k] ?? null));
+  }
+  if (savedMonthsState && appState.months) {
+    return JSON.stringify(appState.months) !== JSON.stringify(savedMonthsState);
+  }
+  return false;
+}
 function markDirty(v=true){
   if (v === false) {
     dirty = false;
-  } else if (savedMonthsState && appState && appState.months) {
-    dirty = !!(CAN_EDIT && JSON.stringify(appState.months) !== JSON.stringify(savedMonthsState));
+  } else if (savedAppState || (savedMonthsState && appState && appState.months)) {
+    dirty = hasUnsavedStateChanges();
   } else {
     dirty = !!v;
   }
@@ -1347,7 +1359,7 @@ function handleRepairScheduleDateBlur(el){
     const nextPath = activeEl && activeEl.dataset && activeEl.dataset.grid === 'repair-schedule'
       ? String(activeEl.dataset.path || '')
       : '';
-    if (ui.section === 'repair_schedule') {
+    if (ui.section === 'repairSchedule') {
       rerenderRepairSchedulePreservingView(nextPath);
     }
   }, 0);
