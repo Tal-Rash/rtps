@@ -454,16 +454,19 @@ function beginGridSelection(grid, e){
   const target = e.currentTarget || e.target;
   const info = getGridCellInfo(target);
   if (!info || info.grid !== grid) return;
-  e.preventDefault();
-  setLastCell(target);
+  // Не блокируем обычный клик, чтобы курсор свободно вставал в ячейку для ввода/правки текста
   const currentSel = grid === 'repair-schedule' ? getRepairScheduleSelection() : getRepairPeriodicitySelection();
   const keepAnchor = e.shiftKey && currentSel && currentSel.anchor;
+  if (keepAnchor) {
+    e.preventDefault();
+  }
+  setLastCell(target);
   const anchor = keepAnchor ? currentSel.anchor : info;
   if (grid === 'repair-schedule') setRepairScheduleSelection(anchor, info);
   if (grid === 'repair-periodicity') setRepairPeriodicitySelection(anchor, info);
   if (grid === 'repair-schedule') ui.repairScheduleDragging = true;
   if (grid === 'repair-periodicity') ui.repairPeriodicityDragging = true;
-  focusCell(target);
+  if (keepAnchor) focusCell(target);
 }
 function extendGridSelection(grid, e){
   const dragging = grid === 'repair-schedule' ? ui.repairScheduleDragging : ui.repairPeriodicityDragging;
@@ -516,17 +519,18 @@ function handleGridKeydown(e){
   if (!keys.includes(e.key)) return;
 
   if (e.key === 'Delete' || e.key === 'Backspace') {
-    e.preventDefault();
     const sel = info.grid === 'repair-schedule' ? getRepairScheduleSelection() : getRepairPeriodicitySelection();
-    if (sel) {
+    const isMultiCell = Boolean(sel && (sel.startRow !== sel.endRow || sel.startCol !== sel.endCol));
+    // В одной ячейке даём Backspace/Delete работать штатно (посимвольно), массовая очистка — только при выделении диапазона
+    if (isMultiCell) {
+      e.preventDefault();
       clearGridSelectionValues(info.grid, sel);
-    } else {
-      e.target.value = '';
-      if (e.target.dataset.path) setPath(e.target.dataset.path, '');
+      if (info.grid === 'repair-schedule') {
+        updateRepairScheduleDerivedValues();
+        rerenderRepairSchedulePreservingView(e.target?.dataset?.path || '');
+      }
+      markDirty(true);
     }
-    if (info.grid === 'repair-schedule') updateRepairScheduleDerivedValues();
-    markDirty(true);
-    render();
     return;
   }
 
@@ -540,6 +544,10 @@ function handleGridKeydown(e){
   }
 
   if (shouldMove) {
+    // При нажатии Enter в ячейке даты «Графика ремонтов» сразу форматируем дату (как в АЛСН)
+    if (e.key === 'Enter' && info.grid === 'repair-schedule' && e.target.dataset.path && String(e.target.dataset.path).includes('.fact')) {
+      normalizeRepairScheduleDateElement(e.target);
+    }
     const step = e.key === 'ArrowLeft' ? [-1,0] : (e.key === 'ArrowRight' || e.key === 'Enter') ? [1,0] : e.key === 'ArrowUp' ? [0,-1] : [0,1];
     e.preventDefault();
     if (info.grid === 'repair-schedule') {
@@ -1044,15 +1052,46 @@ function repairSeriesKey(value){
 function parseRepairDate(value){
   const text = String(value ?? '').trim();
   if (!text) return null;
-  const ruMatch = text.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
-  const isoMatch = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!ruMatch && !isoMatch) return null;
-  const day = Number(ruMatch ? ruMatch[1] : isoMatch[3]);
-  const month = Number(ruMatch ? ruMatch[2] : isoMatch[2]);
-  const year = Number(ruMatch ? ruMatch[3] : isoMatch[1]);
+  let day = NaN;
+  let month = NaN;
+  let year = NaN;
+
+  // Поддержка форматов как в АЛСН: ДД.ММ.ГГГГ, ДД/ММ/ГГ, ДД-ММ-ГГГГ, ГГГГ-ММ-ДД, ДДММГГ (251226) и ДДММГГГГ (25122026)
+  const sepMatch = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+  const isoMatch = !sepMatch ? text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/) : null;
+  const compact6Match = !sepMatch && !isoMatch ? text.match(/^(\d{2})(\d{2})(\d{2})$/) : null;
+  const compact8Match = !sepMatch && !isoMatch && !compact6Match ? text.match(/^(\d{2})(\d{2})(\d{4})$/) : null;
+
+  if (sepMatch) {
+    day = Number(sepMatch[1]);
+    month = Number(sepMatch[2]);
+    year = sepMatch[3].length === 2 ? 2000 + Number(sepMatch[3]) : Number(sepMatch[3]);
+  } else if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else if (compact6Match) {
+    day = Number(compact6Match[1]);
+    month = Number(compact6Match[2]);
+    year = 2000 + Number(compact6Match[3]);
+  } else if (compact8Match) {
+    day = Number(compact8Match[1]);
+    month = Number(compact8Match[2]);
+    year = Number(compact8Match[3]);
+  } else {
+    return null;
+  }
+
   const date = new Date(year, month - 1, day);
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  if (Number.isNaN(date.getTime()) || date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
   return date;
+}
+// Приводит введённую дату (включая 251226, 25122026, 25/12/26) к формату ДД.ММ.ГГГГ
+function normalizeRepairDateInput(value){
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  const parsed = parseRepairDate(text);
+  return parsed ? formatRepairDate(parsed) : text;
 }
 function formatRepairDate(date){
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
@@ -1270,15 +1309,59 @@ function analyzeRepairScheduleRow(row, columns, today){
   return { lastFactStepIdx, nextStepIdx, stepStates, nextInfo };
 }
 
+// Форматирует дату в поле Графика ремонтов по аналогии с АЛСН и пересчитывает зависимые плановые даты
+function normalizeRepairScheduleDateElement(el){
+  if (!el || !el.dataset || !el.dataset.path) return false;
+  const raw = String(el.value ?? '').trim();
+  const normalized = normalizeRepairDateInput(raw);
+  const changed = normalized !== el.value;
+  if (changed) el.value = normalized;
+  setPath(el.dataset.path, normalized);
+  updateRepairScheduleDerivedValues();
+  return changed;
+}
+
+// Перерисовывает График ремонтов с сохранением прокрутки и фокуса на выбранной ячейке
+function rerenderRepairSchedulePreservingView(focusPath = ''){
+  const wrap = document.querySelector('.repair-schedule-wrap');
+  const prevScrollLeft = wrap ? wrap.scrollLeft : 0;
+  render();
+  const newWrap = document.querySelector('.repair-schedule-wrap');
+  if (newWrap) newWrap.scrollLeft = prevScrollLeft;
+  if (focusPath) {
+    const target = document.querySelector(`input[data-path="${focusPath}"]`);
+    if (target) target.focus({ preventScroll: true });
+  }
+}
+
+// Обработчик потери фокуса для полей дат в Графике ремонтов (нормализация даты + обновление подсветки без потери фокуса)
+function handleRepairScheduleDateBlur(el){
+  if (!CAN_EDIT || !el || !el.dataset || !el.dataset.path) return;
+  const before = String(el.value ?? '');
+  normalizeRepairScheduleDateElement(el);
+  const after = String(el.value ?? '');
+  if (before !== after) markDirty(true);
+  // Обновляем подсветку и бейджи «Ближайший» в следующем тике, сохранив фокус на новой кликнутой ячейке
+  setTimeout(() => {
+    const activeEl = document.activeElement;
+    const nextPath = activeEl && activeEl.dataset && activeEl.dataset.grid === 'repair-schedule'
+      ? String(activeEl.dataset.path || '')
+      : '';
+    if (ui.section === 'repair_schedule') {
+      rerenderRepairSchedulePreservingView(nextPath);
+    }
+  }, 0);
+}
+
 function repairScheduleCell(path, value, cls='cell', gridRow=null, gridCol=null){
   const ro = CAN_EDIT ? '' : 'readonly';
   const derivedRo = String(path || '').includes('.plan.') ? 'readonly' : '';
   const isFact = String(path || '').includes('.fact');
-  const changeAttr = isFact ? ' onchange="render()"' : '';
+  const blurAttr = isFact ? ' onblur="handleRepairScheduleDateBlur(this)"' : '';
   const gridAttrs = Number.isFinite(gridRow) && Number.isFinite(gridCol)
     ? ` data-grid="repair-schedule" data-row="${gridRow}" data-col="${gridCol}" onfocus="setLastCell(this)" onmousedown="beginGridSelection('repair-schedule', event)" onmouseenter="extendGridSelection('repair-schedule', event)" onmouseup="endGridSelection()" oncopy="handleGridCopy(event)" onpaste="handleGridPaste(event)" onkeydown="handleGridKeydown(event)"`
     : '';
-  return `<input ${derivedRo || ro} class="${cls}" data-path="${path}" value="${esc(value || '')}"${gridAttrs}${changeAttr} oninput="handleGridInput(this)">`;
+  return `<input ${derivedRo || ro} class="${cls}" data-path="${path}" value="${esc(value || '')}"${gridAttrs}${blurAttr} oninput="handleGridInput(this)">`;
 }
 
 function renderRepairSchedule(){
