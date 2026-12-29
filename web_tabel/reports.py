@@ -259,88 +259,47 @@ def build_summary_html(year: int, month: int, report_type: str) -> str:
                     if name in result:
                         result[name] += 1
         else:
-            placeholders = ",".join(["?"] * len(codes))
-            # Выбираем записи табеля за год и сопоставляем с ФИО через актуальный справочник сотрудников
-            query = f"""
+            # Нормализуем коды (верхний регистр + защита от случайной латиницы в кодах О/ОВ/В)
+            latin_to_cyr = str.maketrans({"O": "О", "B": "В", "A": "А", "K": "К", "M": "М", "C": "С", "E": "Е", "P": "Р", "T": "Т", "H": "Н", "X": "Х"})
+            norm_codes = {c.strip().upper().translate(latin_to_cyr) for c in codes if c.strip()}
+
+            # Выбираем записи табеля за год и считаем строго по фактическим отметкам в timesheet
+            ts_rows = cur.execute(
+                """
                 SELECT tab_num, v, m, c
                 FROM timesheet
-                WHERE y=? AND v IN ({placeholders})
-            """
-            ts_rows = cur.execute(query, [year] + codes).fetchall()
+                WHERE y=? AND TRIM(COALESCE(v, '')) != ''
+                """,
+                (year,),
+            ).fetchall()
 
-            vacation_days = {}
-            if "О" in codes or "ОВ" in codes:
-                vac_rows = cur.execute(
-                    "SELECT tab_num, c, v as val FROM vacations WHERE y=?",
-                    (year,),
-                ).fetchall()
-                emp_vacs = {}
-                for r in vac_rows:
-                    emp_name = tab_to_name.get(text(r["tab_num"]))
-                    if emp_name:
-                        emp_vacs.setdefault(emp_name, {})[int(r["c"])] = r["val"]
-
-                def parse_vacation_date(date_str, default_year):
-                    if not date_str:
-                        return None
-                    s = str(date_str).strip()
-                    if "." in s:
-                        p = s.split(".")
-                        try:
-                            if len(p) == 2:
-                                return dt.date(default_year, int(p[1]), int(p[0]))
-                            elif len(p) == 3:
-                                y = int(p[2])
-                                if y < 100:
-                                    y += 2000
-                                return dt.date(y, int(p[1]), int(p[0]))
-                        except Exception:
-                            pass
-                    return None
-
-                for name, vac_data in emp_vacs.items():
-                    vacation_days[name] = set()
-                    for pair in [(1, 2), (5, 6), (9, 10)]:
-                        s_str = vac_data.get(pair[0])
-                        e_str = vac_data.get(pair[1])
-                        try:
-                            s_date = parse_vacation_date(s_str, year)
-                            e_date = parse_vacation_date(e_str, year)
-                            if s_date and e_date and e_date >= s_date:
-                                curr = s_date
-                                while curr <= e_date:
-                                    if curr.year == year:
-                                        vacation_days[name].add((curr.month, curr.day))
-                                    curr += dt.timedelta(days=1)
-                        except Exception:
-                            pass
+            counted_days: dict[str, set[tuple[int, int]]] = {}
+            is_vacation_report = bool(norm_codes & {"О", "ОВ"})
 
             for row in ts_rows:
                 name = tab_to_name.get(text(row["tab_num"]))
-                if not name:
+                if not name or name not in result:
                     continue
-                v = row["v"]
-                m_str = row["m"]
-                d = row["c"]
+                v = str(row["v"]).strip().upper().translate(latin_to_cyr)
+                if v not in norm_codes:
+                    continue
 
-                if v in ("О", "ОВ"):
-                    m_int = month_map.get(m_str)
-                    if m_int:
-                        if name not in vacation_days:
-                            vacation_days[name] = set()
-                        vacation_days[name].add((m_int, int(d)))
+                m_int = month_map.get(row["m"])
+                d_int = int(row["c"])
+                if not m_int:
+                    continue
+
+                # Для отпусков (О и ОВ) исключаем государственные праздники и дубли дат
+                if is_vacation_report:
+                    if (m_int, d_int) in holiday_set:
+                        continue
+                    counted_days.setdefault(name, set()).add((m_int, d_int))
                 else:
-                    if name in result:
-                        result[name] += 1
+                    result[name] += 1
 
-            if "О" in codes or "ОВ" in codes:
-                for name, days_set in vacation_days.items():
-                    valid_days = 0
-                    for m_int, d_int in days_set:
-                        if (m_int, d_int) not in holiday_set:
-                            valid_days += 1
-                    if name in result:
-                        result[name] += valid_days
+            if is_vacation_report:
+                for name, days_set in counted_days.items():
+                    result[name] += len(days_set)
 
     total = sum(result.values())
 

@@ -879,6 +879,9 @@
         <button id="tabKpBtn" class="modal-tab active" type="button" onclick="switchOverdueCategory('kp')">
           Замеры КП (<span id="modalKpCount">0</span>)
         </button>
+        <button id="tabRepairsBtn" class="modal-tab" type="button" onclick="switchOverdueCategory('repairs')">
+          Ремонты (от ТО3) (<span id="modalRepairsCount">0</span>)
+        </button>
         <button id="tabAlsnBtn" class="modal-tab" type="button" onclick="switchOverdueCategory('alsn')">
           Приборы АЛСН (<span id="modalAlsnCount">0</span>)
         </button>
@@ -990,17 +993,24 @@
               контроля сроков в шапке.</p>
             <h4>Кнопки контроля сроков</h4>
             <ul>
-              <li>🟡 <span class="help-kbd">Внимание</span> — объекты, у которых срок замера или проверки наступает в
-                текущем или следующем месяце.</li>
-              <li>🔴 <span class="help-kbd">Просрочки</span> — позиции с уже превышенным регламентным интервалом.</li>
+              <li>🟡 <span class="help-kbd">Внимание</span> — объекты и плановые ремонты, срок которых наступает
+                <strong>от сегодняшнего дня до конца следующего календарного месяца</strong>.</li>
+              <li>🔴 <span class="help-kbd">Просрочки</span> — позиции с уже истёкшим регламентным сроком или
+                просроченной плановой датой (раньше сегодняшнего дня).</li>
             </ul>
-            <p>Контроль автоматически отслеживает три направления:</p>
+            <p>Контроль автоматически отслеживает четыре направления (каждое вынесено в отдельную вкладку окна):</p>
             <ol>
-              <li><strong>Замеры КП</strong> — регламент повторного замера не реже 1 раза в 30 дней.</li>
+              <li><strong>Замеры КП</strong> — контроль 30-дневного межзамерного интервала (только тепловозы; тяговые
+                агрегаты <code>ПЭ</code> не учитываются).</li>
+              <li><strong>Ремонты (от ТО3)</strong> — только тепловозы (без <code>ПЭ</code>): <code>ТР1</code>,
+                <code>ТР2</code>, <code>ТР3</code>, <code>СР</code>, <code>КР</code> берутся из «Графика ремонтов»
+                (ближайший невыполненный плановый ремонт после последнего факта), а <code>ТО3</code> — из месячного
+                графика ППР (строки Плана, не закрытые Фактом <code>ТО3</code> или более крупного ремонта; исключённые
+                кнопкой <span class="help-kbd">–</span> строки не учитываются).</li>
               <li><strong>Приборы АЛСН</strong> — даты следующей поверки приборов безопасности (в том числе приборы в
                 ремонте и без даты).</li>
               <li><strong>Оборудование</strong> — сроки осмотра и освидетельствования домкратов, электроинструмента и
-                оснастки.</li>
+                оснастки (позиции с отметкой «В ремонте» исключаются из просрочек).</li>
             </ol>
             <div class="help-callout">
               Из окна контроля сроков можно нажать кнопку справа от строки, чтобы сразу перейти к нужному локомотиву или
@@ -1137,6 +1147,15 @@
           <section class="help-section" data-help-sec="tabel" style="display:none;">
             <h3>5. Модуль «Табель учета»</h3>
             <p>Учёт рабочего времени, отпусков, больничных и расчёт выдачи молока.</p>
+            <div class="help-callout warn" style="margin:8px 0 12px;">
+              <strong>Почему видны «Работник №1 / ID_001» вместо ФИО (ПДн):</strong> в целях защиты персональных данных
+              на сервере хранятся только обезличенные идентификаторы. Чтобы в табеле (а также в выгрузках Excel,
+              Графике отпусков, Обучении и ТУ-28) отображались реальные ФИО, должности и табельные номера, откройте
+              модуль <strong>«Справочник»</strong> → меню <span class="help-kbd">ПДн / Excel ▾</span> →
+              <span class="help-kbd">Загрузить ПДн</span> и выберите локальный файл соответствия. Файл сохраняется
+              только в вашем браузере и на сервер не передаётся (если очистить кэш браузера или зайти с другого ПК —
+              файл нужно загрузить повторно).
+            </div>
             <ul>
               <li><strong>Месяцы</strong>: ведение табеля явок, часов, отпусков и больничных по сотрудникам за выбранный
                 месяц. Переходящие отпуска с конца прошлого года на январь нового года подставляются автоматически.
@@ -1352,12 +1371,15 @@
       activeMode = mode;
       if (overdueData) {
         const kpCategory = (overdueData.categories || []).find(c => c.id === 'kp') || { count: 0, upcoming_count: 0 };
+        const repairsCategory = (overdueData.categories || []).find(c => c.id === 'repairs') || { count: 0, upcoming_count: 0 };
         const alsnCategory = (overdueData.categories || []).find(c => c.id === 'alsn') || { count: 0, upcoming_count: 0 };
         const eqCategory = (overdueData.categories || []).find(c => c.id === 'equipment') || { count: 0, upcoming_count: 0 };
         const kpCount = activeMode === 'upcoming' ? (kpCategory.upcoming_count || 0) : (kpCategory.count || 0);
+        const repairsCount = activeMode === 'upcoming' ? (repairsCategory.upcoming_count || 0) : (repairsCategory.count || 0);
         const alsnCount = activeMode === 'upcoming' ? (alsnCategory.upcoming_count || 0) : (alsnCategory.count || 0);
         const eqCount = activeMode === 'upcoming' ? (eqCategory.upcoming_count || 0) : (eqCategory.count || 0);
         if (kpCount > 0) activeCategory = 'kp';
+        else if (repairsCount > 0) activeCategory = 'repairs';
         else if (alsnCount > 0) activeCategory = 'alsn';
         else if (eqCount > 0) activeCategory = 'equipment';
         else activeCategory = 'kp';
@@ -1375,14 +1397,18 @@
       activeMode = mode;
       if (overdueData) {
         const kpCategory = (overdueData.categories || []).find(c => c.id === 'kp') || { count: 0, upcoming_count: 0 };
+        const repairsCategory = (overdueData.categories || []).find(c => c.id === 'repairs') || { count: 0, upcoming_count: 0 };
         const alsnCategory = (overdueData.categories || []).find(c => c.id === 'alsn') || { count: 0, upcoming_count: 0 };
         const eqCategory = (overdueData.categories || []).find(c => c.id === 'equipment') || { count: 0, upcoming_count: 0 };
         const kpCount = activeMode === 'upcoming' ? (kpCategory.upcoming_count || 0) : (kpCategory.count || 0);
+        const repairsCount = activeMode === 'upcoming' ? (repairsCategory.upcoming_count || 0) : (repairsCategory.count || 0);
         const alsnCount = activeMode === 'upcoming' ? (alsnCategory.upcoming_count || 0) : (alsnCategory.count || 0);
         const eqCount = activeMode === 'upcoming' ? (eqCategory.upcoming_count || 0) : (eqCategory.count || 0);
-        const curCount = activeCategory === 'kp' ? kpCount : (activeCategory === 'alsn' ? alsnCount : eqCount);
+        const countMap = { kp: kpCount, repairs: repairsCount, alsn: alsnCount, equipment: eqCount };
+        const curCount = countMap[activeCategory] || 0;
         if (curCount === 0) {
           if (kpCount > 0) activeCategory = 'kp';
+          else if (repairsCount > 0) activeCategory = 'repairs';
           else if (alsnCount > 0) activeCategory = 'alsn';
           else if (eqCount > 0) activeCategory = 'equipment';
         }
@@ -1480,15 +1506,20 @@
       if (activeBtn) activeBtn.classList.add('active');
 
       const kpCategory = (overdueData.categories || []).find(c => c.id === 'kp') || { count: 0, upcoming_count: 0, items: [], upcoming_items: [], no_data_items: [] };
+      const repairsCategory = (overdueData.categories || []).find(c => c.id === 'repairs') || { count: 0, upcoming_count: 0, items: [], upcoming_items: [] };
       const alsnCategory = (overdueData.categories || []).find(c => c.id === 'alsn') || { count: 0, upcoming_count: 0, items: [], upcoming_items: [], no_data_items: [], repair_items: [] };
       const equipmentCategory = (overdueData.categories || []).find(c => c.id === 'equipment') || { count: 0, upcoming_count: 0, items: [], upcoming_items: [], no_data_items: [], repair_items: [] };
 
       const kpCount = activeMode === 'upcoming' ? (kpCategory.upcoming_count || 0) : (kpCategory.count || 0);
+      const repairsCount = activeMode === 'upcoming' ? (repairsCategory.upcoming_count || 0) : (repairsCategory.count || 0);
       const alsnCount = activeMode === 'upcoming' ? (alsnCategory.upcoming_count || 0) : (alsnCategory.count || 0);
       const eqCount = activeMode === 'upcoming' ? (equipmentCategory.upcoming_count || 0) : (equipmentCategory.count || 0);
 
       const kpCountEl = document.getElementById('modalKpCount');
       if (kpCountEl) kpCountEl.textContent = kpCount;
+
+      const repairsCountEl = document.getElementById('modalRepairsCount');
+      if (repairsCountEl) repairsCountEl.textContent = repairsCount;
 
       const alsnCountEl = document.getElementById('modalAlsnCount');
       if (alsnCountEl) alsnCountEl.textContent = alsnCount;
@@ -1500,7 +1531,9 @@
       const noteEl = document.getElementById('overdueNote');
       if (noteEl) {
         if (activeMode === 'upcoming') {
-          if (activeCategory === 'equipment') {
+          if (activeCategory === 'repairs') {
+            noteEl.innerHTML = 'Внимание: плановые ремонты тепловозов (<code>ТО3</code> из месячного графика и <code>ТР1</code>–<code>КР</code> из «Графика ремонтов»), срок которых наступает <strong>до конца следующего месяца</strong>.';
+          } else if (activeCategory === 'equipment') {
             noteEl.innerHTML = 'Внимание: оборудование и инструмент, у которых срок очередной проверки/испытания наступает <strong>до конца следующего месяца</strong>.';
           } else if (activeCategory === 'alsn') {
             noteEl.innerHTML = 'Внимание: приборы безопасности (ПБ), у которых срок очередной поверки наступает <strong>до конца следующего месяца</strong>.';
@@ -1508,7 +1541,9 @@
             noteEl.innerHTML = 'Внимание: тепловозы, у которых срок очередного замера параметров колесных пар наступает <strong>до конца следующего месяца</strong>.';
           }
         } else {
-          if (activeCategory === 'equipment') {
+          if (activeCategory === 'repairs') {
+            noteEl.innerHTML = 'Контроль плановых ремонтов тепловозов от <strong>ТО3</strong> и выше: <code>ТР1</code>–<code>КР</code> берутся из «Графика ремонтов», <code>ТО3</code> — из месячного графика ППР (без отметки Факт). Красным выделены ремонты с истёкшей плановой датой.';
+          } else if (activeCategory === 'equipment') {
             noteEl.innerHTML = 'По регламенту домкраты, электроинструмент, ГПМ и оснастка должны проходить периодические проверки и испытания в установленные сроки. Красным выделены позиции, у которых <strong>просрочена дата проверки</strong>.';
           } else if (activeCategory === 'alsn') {
             noteEl.innerHTML = 'По регламенту приборы безопасности (ПБ) должны проходить периодическую поверку в установленные сроки. Красным выделены приборы, у которых <strong>истек срок очередной поверки</strong>.';
@@ -1523,11 +1558,62 @@
 
       if (activeCategory === 'kp') {
         renderKpCategory(container, kpCategory);
+      } else if (activeCategory === 'repairs') {
+        renderRepairsCategory(container, repairsCategory);
       } else if (activeCategory === 'alsn') {
         renderAlsnCategory(container, alsnCategory);
       } else if (activeCategory === 'equipment') {
         renderEquipmentCategory(container, equipmentCategory);
       }
+    }
+
+    // Отрисовка таблицы для ремонтов тепловозов (от ТО3 и выше)
+    function renderRepairsCategory(container, category) {
+      const isUpcoming = activeMode === 'upcoming';
+      const items = (isUpcoming ? category.upcoming_items : category.items) || [];
+
+      if (items.length === 0) {
+        const emptyMsg = isUpcoming
+          ? '✅ До конца следующего месяца плановых ремонтов тепловозов (от ТО3) не ожидается.'
+          : '✅ Все плановые ремонты тепловозов (от ТО3) выполнены в срок! Просроченных ремонтов нет.';
+        container.innerHTML = `<div class="empty-state">${emptyMsg}</div>`;
+        return;
+      }
+
+      const colLabel = isUpcoming ? 'Осталось' : 'Просрочено';
+
+      const rowsHtml = items.map(item => `
+        <tr>
+          <td style="font-weight:700; color:#0f172a;">${esc(item.full_title)}</td>
+          <td><span style="display:inline-block; padding:2px 8px; border-radius:999px; background:#eff6ff; color:#1d4ed8; font-weight:700; font-size:12px;">${esc(item.repair_code)}</span></td>
+          <td style="${isUpcoming ? 'color:#b45309; font-weight:600;' : 'color:#b91c1c; font-weight:600;'}">${esc(item.limit_date_str)}</td>
+          <td style="color:#64748b; font-size:12px;">${esc(item.source || '')}</td>
+          <td>
+            ${isUpcoming
+          ? `<span class="upcoming-badge-pill">${item.days_remaining} дн.</span>`
+          : `<span class="overdue-badge-pill">${item.days_overdue} дн.</span>`}
+          </td>
+          <td style="text-align:right;">
+            <a class="overdue-action-btn" href="${item.url}">Открыть ППР &rarr;</a>
+          </td>
+        </tr>
+      `).join('');
+
+      container.innerHTML = `
+        <table class="overdue-table">
+          <thead>
+            <tr>
+              <th>Тепловоз</th>
+              <th>Ремонт</th>
+              <th>План</th>
+              <th>Источник</th>
+              <th>${colLabel}</th>
+              <th style="text-align:right;">Действие</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
     }
 
     // Отрисовка таблицы для замеров колесных пар

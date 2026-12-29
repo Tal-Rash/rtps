@@ -95,11 +95,15 @@ def get_overdue_summary(
     kp_category = _check_kp_overdues(c_db, today)
     categories.append(kp_category)
 
-    # 2. Просрочки поверки приборов безопасности АЛСН
+    # 2. Просрочки и приближение сроков ремонтов тепловозов (от ТО3 и выше)
+    repairs_category = _check_ppr_overdues(c_db, today)
+    categories.append(repairs_category)
+
+    # 3. Просрочки поверки приборов безопасности АЛСН
     alsn_category = _check_alsn_overdues(a_db, today)
     categories.append(alsn_category)
 
-    # 3. Просрочки проверок и испытаний оборудования и инструмента
+    # 4. Просрочки проверок и испытаний оборудования и инструмента
     equipment_category = _check_equipment_overdues(e_db, today)
     categories.append(equipment_category)
 
@@ -259,6 +263,366 @@ def _check_kp_overdues(db_path: Path, today: dt.date) -> dict:
         "upcoming_items": upcoming_items,
         "no_data_items": no_data_items,
         "up_to_date_items": up_to_date_items,
+    }
+
+
+# Месяцы на русском для разбора таблицы repairs
+_PPR_MONTHS_MAP = {
+    "Январь": 1, "Февраль": 2, "Март": 3, "Апрель": 4,
+    "Май": 5, "Июнь": 6, "Июль": 7, "Август": 8,
+    "Сентябрь": 9, "Октябрь": 10, "Ноябрь": 11, "Декабрь": 12,
+}
+
+# Коды колонок долгосрочного графика ремонтов (16 шагов после базового КР)
+_PPR_SCHEDULE_DEFAULT_CODES = [
+    "ТР1", "ТР2", "ТР1", "ТР3", "ТР1", "ТР2", "ТР1", "СР",
+    "ТР1", "ТР2", "ТР1", "ТР3", "ТР1", "ТР2", "ТР1", "КР",
+]
+
+# Ремонты от ТО3 и выше, закрывающие плановое ТО3
+_PPR_TO3_AND_ABOVE = {"ТО3", "ТР1", "ТР2", "ТР3", "СР", "КР"}
+
+
+def _normalize_ppr_code(value: str) -> str:
+    """Нормализует код ремонта (латиница -> кириллица, верхний регистр, без пробелов и дефисов)."""
+    text_val = str(value or "").strip().upper().replace(" ", "").replace("-", "")
+    latin_map = str.maketrans({
+        "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "K": "К",
+        "M": "М", "O": "О", "P": "Р", "T": "Т", "X": "Х", "Y": "У",
+    })
+    return text_val.translate(latin_map)
+
+
+def _ppr_add_months(base_date: dt.date, months: float) -> dt.date:
+    """Прибавляет дробное число месяцев к дате (аналогично web_grafik_ppr)."""
+    whole = int(months)
+    frac = months - whole
+    res = add_months_to_date(base_date, whole)
+    if frac:
+        res = res + dt.timedelta(days=round(30 * frac))
+    return res
+
+
+def _ppr_code_factor(code: str) -> float:
+    """Коэффициент шага в 16-шаговом цикле ремонтов."""
+    norm = _normalize_ppr_code(code)
+    return {
+        "ТР1": 1.0,
+        "ТР2": 0.5,
+        "ТР3": 0.25,
+        "СР": 0.125,
+        "КР": 0.0625,
+    }.get(norm, 0.0)
+
+
+def _ppr_series_key(series_name: str) -> str:
+    """Нормализованный ключ серии для сопоставления с таблицей периодичности."""
+    return re.sub(r"[^А-ЯA-Z0-9]", "", _normalize_ppr_code(series_name))
+
+
+def _check_ppr_overdues(db_path: Path, today: dt.date) -> dict:
+    """
+    Проверяет просрочки и приближающиеся сроки ремонтов тепловозов (от ТО3 и выше):
+      - ТР1, ТР2, ТР3, СР, КР — из «Графика ремонтов» (таблица repair_schedule);
+      - ТО3 — из месячного графика ППР (таблица repairs: План без Факта).
+    Тяговые агрегаты (ПЭ) исключаются — учитываются только тепловозы.
+    """
+    overdue_items: list[dict] = []
+    upcoming_items: list[dict] = []
+    end_of_next_month = get_end_of_next_month(today)
+
+    if not db_path.exists():
+        return {
+            "id": "repairs",
+            "title": "Ремонты тепловозов (от ТО3)",
+            "count": 0,
+            "upcoming_count": 0,
+            "unit_label": "ремонтов",
+            "items": [],
+            "upcoming_items": [],
+        }
+
+    try:
+        with connect_sqlite(db_path) as conn:
+            conn.row_factory = None
+            cur = conn.cursor()
+            existing_tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+
+            # --- 1. ТР1, ТР2, ТР3, СР, КР из долгосрочного «Графика ремонтов» (repair_schedule) ---
+            if "repair_schedule" in existing_tables:
+                years = [int(r[0]) for r in cur.execute("SELECT DISTINCT y FROM repair_schedule ORDER BY y DESC").fetchall() if r[0] is not None]
+                target_year = today.year if today.year in years else (years[0] if years else None)
+                if target_year is not None:
+                    sched_rows = cur.execute(
+                        "SELECT r, k, v FROM repair_schedule WHERE y=? ORDER BY r, k",
+                        (target_year,),
+                    ).fetchall()
+                    col_codes = list(_PPR_SCHEDULE_DEFAULT_CODES)
+                    per_series: list[str] = []
+                    per_values: list[list[str]] = []
+                    objects: dict[int, dict] = {}
+
+                    for r_idx_raw, key_raw, val_raw in sched_rows:
+                        idx = int(r_idx_raw)
+                        key = str(key_raw or "")
+                        val = str(val_raw or "")
+                        if idx == -1 and key.startswith("col_"):
+                            try:
+                                cidx = int(key[4:])
+                                if 0 <= cidx < len(col_codes) and val:
+                                    col_codes[cidx] = _normalize_ppr_code(val)
+                            except ValueError:
+                                pass
+                            continue
+                        if idx >= 0 and key.startswith("periodicity_series_"):
+                            try:
+                                sidx = int(key.rsplit("_", 1)[1])
+                                while len(per_series) <= sidx:
+                                    per_series.append("")
+                                    per_values.append(["", "", "", "", ""])
+                                per_series[sidx] = val
+                            except Exception:
+                                pass
+                            continue
+                        if idx >= 0 and key.startswith("periodicity_value_"):
+                            try:
+                                _, _, r_str, c_str = key.split("_", 3)
+                                pr, pc = int(r_str), int(c_str)
+                                while len(per_values) <= pr:
+                                    per_series.append("")
+                                    per_values.append(["", "", "", "", ""])
+                                while len(per_values[pr]) <= pc:
+                                    per_values[pr].append("")
+                                per_values[pr][pc] = val
+                            except Exception:
+                                pass
+                            continue
+                        if idx < 0:
+                            continue
+                        obj = objects.setdefault(idx, {"series": "", "number": "", "kr_plan": "", "kr_fact": "", "plan": {}, "fact": {}})
+                        if key == "series":
+                            obj["series"] = val
+                        elif key == "number":
+                            obj["number"] = val
+                        elif key == "kr_plan":
+                            obj["kr_plan"] = val
+                        elif key == "kr_fact":
+                            obj["kr_fact"] = val
+                        elif key.startswith("plan_"):
+                            try:
+                                obj["plan"][int(key[5:])] = val
+                            except ValueError:
+                                pass
+                        elif key.startswith("fact_"):
+                            try:
+                                obj["fact"][int(key[5:])] = val
+                            except ValueError:
+                                pass
+
+                    def _period_months(code: str, ser_name: str) -> float:
+                        if not per_values:
+                            return 0.0
+                        target_k = _ppr_series_key(ser_name)
+                        row_i = 0
+                        for si, sname in enumerate(per_series):
+                            if _ppr_series_key(sname) == target_k and target_k:
+                                row_i = si
+                                break
+                        row_vals = per_values[row_i] if row_i < len(per_values) else []
+                        c_map = {"ТР1": 0, "ТР2": 1, "ТР3": 2, "СР": 3, "КР": 4}
+                        ci = c_map.get(_normalize_ppr_code(code))
+                        if ci is None or ci >= len(row_vals):
+                            return 0.0
+                        try:
+                            v = float(str(row_vals[ci]).replace(",", ".").strip())
+                            return v if v > 0 else 0.0
+                        except Exception:
+                            return 0.0
+
+                    for idx in sorted(objects.keys()):
+                        obj = objects[idx]
+                        ser = obj["series"].strip()
+                        num = obj["number"].strip()
+                        if not num or not is_diesel_locomotive(ser):
+                            continue
+
+                        # Пересчитываем плановые даты цикла так же, как в «Графике ремонтов»
+                        kr_fact = parse_alsn_date(obj["kr_fact"])
+                        kr_plan = kr_fact or parse_alsn_date(obj["kr_plan"])
+                        source_date = kr_fact or kr_plan
+
+                        steps: list[tuple[str, dt.date | None, dt.date | None]] = [("КР", kr_plan, kr_fact)]
+                        for cidx, code in enumerate(col_codes):
+                            pm = _period_months(code, ser)
+                            factor = _ppr_code_factor(code)
+                            derived_plan = _ppr_add_months(source_date, pm * factor) if (source_date and pm > 0 and factor > 0) else None
+                            plan_dt = derived_plan or parse_alsn_date(obj["plan"].get(cidx, ""))
+                            fact_dt = parse_alsn_date(obj["fact"].get(cidx, ""))
+                            steps.append((code, plan_dt, fact_dt))
+                            source_date = fact_dt or plan_dt or source_date
+
+                        last_fact_idx = -1
+                        for si, (_, _, f_dt) in enumerate(steps):
+                            if f_dt is not None:
+                                last_fact_idx = si
+
+                        # Ищем ближайший невыполненный плановый ремонт после последнего факта
+                        next_step = None
+                        for si in range(last_fact_idx + 1, len(steps)):
+                            code, p_dt, f_dt = steps[si]
+                            if p_dt is not None and f_dt is None:
+                                next_step = (code, p_dt)
+                                break
+
+                        if not next_step:
+                            continue
+
+                        repair_code, plan_date = next_step
+                        full_title = f"{ser} №{num}" if ser else f"Тепловоз №{num}"
+                        if plan_date < today:
+                            overdue_items.append({
+                                "series": ser,
+                                "number": num,
+                                "full_title": full_title,
+                                "repair_code": repair_code,
+                                "limit_date": plan_date.isoformat(),
+                                "limit_date_str": plan_date.strftime("%d.%m.%Y"),
+                                "days_overdue": (today - plan_date).days,
+                                "days_remaining": 0,
+                                "source": "График ремонтов",
+                                "url": "/grafik-ppr",
+                            })
+                        elif plan_date <= end_of_next_month:
+                            upcoming_items.append({
+                                "series": ser,
+                                "number": num,
+                                "full_title": full_title,
+                                "repair_code": repair_code,
+                                "limit_date": plan_date.isoformat(),
+                                "limit_date_str": plan_date.strftime("%d.%m.%Y"),
+                                "days_overdue": 0,
+                                "days_remaining": (plan_date - today).days,
+                                "source": "График ремонтов",
+                                "url": "/grafik-ppr",
+                            })
+
+            # --- 2. ТО3 из месячного графика ППР (таблица repairs: План без Факта) ---
+            if "repairs" in existing_tables:
+                check_years = sorted({today.year - 1, today.year, today.year + 1})
+                placeholders = ",".join("?" for _ in check_years)
+                rep_rows = cur.execute(
+                    f"SELECT y, m, t, r, c, v FROM repairs WHERE y IN ({placeholders}) AND t IN ('plan', 'fact')",
+                    check_years,
+                ).fetchall()
+
+                # Группируем ячейки по строкам (y, m, t, r)
+                row_grid: dict[tuple[int, str, str, int], dict[int, str]] = {}
+                for y_val, m_name, t_type, r_idx, c_idx, v_val in rep_rows:
+                    row_grid.setdefault((int(y_val), str(m_name), str(t_type), int(r_idx)), {})[int(c_idx)] = str(v_val or "")
+
+                fact_intervals_by_num: dict[str, list[tuple[dt.date, dt.date]]] = {}
+                plan_to3_list: list[tuple[str, str, dt.date, dt.date]] = []
+
+                for (y_val, m_name, t_type, _r_idx), cols in row_grid.items():
+                    # Пропускаем исключённые из статистики строки (c == -1)
+                    if -1 in cols:
+                        continue
+                    m_num = _PPR_MONTHS_MAP.get(m_name)
+                    if not m_num:
+                        continue
+                    ser = cols.get(1, "").strip()
+                    num = cols.get(2, "").strip()
+                    if not num or not is_diesel_locomotive(ser):
+                        continue
+
+                    max_day = calendar.monthrange(y_val, m_num)[1]
+                    prev_code = ""
+                    start_day = 0
+
+                    def _flush(code_str: str, s_d: int, e_d: int) -> None:
+                        try:
+                            s_dt = dt.date(y_val, m_num, s_d)
+                            e_dt = dt.date(y_val, m_num, min(e_d, max_day))
+                        except ValueError:
+                            return
+                        if t_type == "fact" and code_str in _PPR_TO3_AND_ABOVE:
+                            fact_intervals_by_num.setdefault(num, []).append((s_dt, e_dt))
+                        elif t_type == "plan" and code_str == "ТО3":
+                            plan_to3_list.append((ser, num, s_dt, e_dt))
+
+                    for d in range(1, max_day + 1):
+                        code_norm = _normalize_ppr_code(cols.get(d + 3, ""))
+                        if code_norm in _PPR_TO3_AND_ABOVE:
+                            if code_norm != prev_code:
+                                if prev_code:
+                                    _flush(prev_code, start_day, d - 1)
+                                prev_code = code_norm
+                                start_day = d
+                        else:
+                            if prev_code:
+                                _flush(prev_code, start_day, d - 1)
+                                prev_code = ""
+                    if prev_code:
+                        _flush(prev_code, start_day, max_day)
+
+                # Контролируем плановые ТО3 за текущий год (или последние 60 дней) и до конца следующего месяца
+                overdue_window_start = min(dt.date(today.year, 1, 1), today - dt.timedelta(days=60))
+                seen_to3: set[tuple[str, dt.date]] = set()
+                for ser, num, s_dt, e_dt in sorted(plan_to3_list, key=lambda x: (x[1], x[2])):
+                    if e_dt < overdue_window_start or s_dt > end_of_next_month:
+                        continue
+                    if (num, s_dt) in seen_to3:
+                        continue
+                    seen_to3.add((num, s_dt))
+
+                    # Считаем ТО3 выполненным, если по факту есть ТО3 (или более крупный ремонт) не ранее чем за 15 дней до плана
+                    facts = fact_intervals_by_num.get(num, [])
+                    is_done = any(f_end >= (s_dt - dt.timedelta(days=15)) for _, f_end in facts)
+                    if is_done:
+                        continue
+
+                    full_title = f"{ser} №{num}" if ser else f"Тепловоз №{num}"
+                    if e_dt < today:
+                        overdue_items.append({
+                            "series": ser,
+                            "number": num,
+                            "full_title": full_title,
+                            "repair_code": "ТО3",
+                            "limit_date": s_dt.isoformat(),
+                            "limit_date_str": s_dt.strftime("%d.%m.%Y"),
+                            "days_overdue": (today - e_dt).days,
+                            "days_remaining": 0,
+                            "source": "Месячный график",
+                            "url": "/grafik-ppr",
+                        })
+                    elif s_dt <= end_of_next_month:
+                        upcoming_items.append({
+                            "series": ser,
+                            "number": num,
+                            "full_title": full_title,
+                            "repair_code": "ТО3",
+                            "limit_date": s_dt.isoformat(),
+                            "limit_date_str": s_dt.strftime("%d.%m.%Y"),
+                            "days_overdue": 0,
+                            "days_remaining": max(0, (s_dt - today).days),
+                            "source": "Месячный график",
+                            "url": "/grafik-ppr",
+                        })
+
+        overdue_items.sort(key=lambda x: x["days_overdue"], reverse=True)
+        upcoming_items.sort(key=lambda x: x["days_remaining"])
+
+    except Exception as exc:
+        print(f"[overdue] Ошибка при проверке ремонтов тепловозов: {exc}")
+
+    return {
+        "id": "repairs",
+        "title": "Ремонты тепловозов (от ТО3)",
+        "count": len(overdue_items),
+        "upcoming_count": len(upcoming_items),
+        "unit_label": "ремонтов",
+        "items": overdue_items,
+        "upcoming_items": upcoming_items,
     }
 
 
