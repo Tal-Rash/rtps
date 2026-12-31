@@ -127,6 +127,16 @@ def init_db() -> None:
                     last_visit_logged_ts INTEGER NOT NULL DEFAULT 0
                 )
             """)
+            # Таблица аудита сохранений по всем модулям комплекса
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS save_audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_name TEXT NOT NULL,
+                    module_name TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    saved_at TEXT NOT NULL
+                )
+            """)
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM users")
             if cur.fetchone()[0] == 0:
@@ -437,9 +447,36 @@ async def api_locomotive_card(request: Request, number: str = ""):
     )
 
 
+def _get_recent_save_logs(limit: int = 150) -> list[dict]:
+    """Возвращает последние записи аудита сохранений по всем модулям."""
+    saves: list[dict] = []
+    try:
+        with connect_sqlite(DB_FILE) as conn:
+            rows = conn.execute(
+                """
+                SELECT id, user_name, module_name, COALESCE(details, ''), saved_at
+                FROM save_audit_logs
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            for r in rows:
+                saves.append({
+                    "id": r[0],
+                    "user_name": r[1],
+                    "module_name": r[2],
+                    "details": r[3] or "",
+                    "saved_at": r[4],
+                })
+    except Exception:
+        pass
+    return saves
+
+
 @app.get("/api/online-status")
 async def api_online_status(request: Request):
-    """Возвращает текущий список онлайн-пользователей и свежий журнал (только для администратора)."""
+    """Возвращает текущий список онлайн-пользователей, журнал входов и аудит сохранений (только для администратора)."""
     session = get_current_session(request)
     if not session or (session["role"] != "admin" and "admin" not in session["modules"]):
         return Response(content='{"error":"Forbidden"}', status_code=403, media_type="application/json")
@@ -448,6 +485,7 @@ async def api_online_status(request: Request):
             {
                 "online": _get_online_users(),
                 "logs": _get_recent_logs(150),
+                "saves": _get_recent_save_logs(150),
                 "server_time": msk_now().strftime("%H:%M:%S"),
             },
             ensure_ascii=False,
@@ -962,11 +1000,13 @@ async def logs_page(request: Request):
 
     _record_user_activity(session["full_name"], "Журнал")
     logs = []
+    saves = []
     online_users = []
     error_message = ""
     try:
         online_users = _get_online_users()
         logs = _get_recent_logs(150)
+        saves = _get_recent_save_logs(150)
     except Exception as e:
         error_message = f"Ошибка БД: {e}"
 
@@ -976,6 +1016,7 @@ async def logs_page(request: Request):
         context={
             "request": request,
             "logs": logs,
+            "saves": saves,
             "online_users": online_users,
             "server_time": msk_now().strftime("%H:%M:%S"),
             "error_message": error_message,

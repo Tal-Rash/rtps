@@ -338,7 +338,15 @@ async def post_state(request: Request):
         saved = await asyncio.to_thread(save_state, payload, return_loaded=is_import)
     except Exception as exc:
         return json_response({"error": str(exc)}, status_code=400)
-    
+
+    # Фиксируем сохранение в общем журнале аудита
+    try:
+        from rtps_common import log_save_event, session_user_name
+        yr = payload.get("year") or ""
+        log_save_event(session_user_name(session), "График ППР", f"Год {yr}" + (" (импорт JSON)" if is_import else ""))
+    except Exception:
+        pass
+
     elapsed = time.perf_counter() - t0
     print(f"[SAVE_STATE] Успешно сохранено за {elapsed:.3f}с (import={is_import})")
     return json_response(saved)

@@ -272,6 +272,13 @@ async def post_state(request: Request):
     try:
         payload = await request.json()
         saved = save_state(payload, full_name=session[3] if session and len(session) > 3 else "")
+        try:
+            from rtps_common import log_save_event, session_user_name
+            loco = str(payload.get("locomotive") or "").strip()
+            mdate = str(payload.get("measurement_date") or "").strip()
+            log_save_event(session_user_name(session), "Замер КП", f"Бланк замера {loco} {mdate}".strip())
+        except Exception:
+            pass
         return json_response(saved)
     except Exception as exc:
         return json_response({"error": str(exc)}, status_code=400)
@@ -335,7 +342,7 @@ async def get_kp_data(request: Request, locomotive: str = "", version_id: int | 
 @app.post("/api/kp-data")
 async def post_kp_data(request: Request):
     """Сохранение паспортных данных КП или создание/обновление версии."""
-    auth_ok, _ = require_auth_fastapi(request, need_edit=True)
+    auth_ok, session = require_auth_fastapi(request, need_edit=True)
     if not auth_ok:
         return json_response({"error": "Unauthorized"}, status_code=401)
     try:
@@ -349,6 +356,13 @@ async def post_kp_data(request: Request):
             result = save_kp_data(payload)
         if isinstance(result, tuple):
             return json_response(result[0], status_code=result[1])
+        try:
+            from rtps_common import log_save_event, session_user_name
+            loco = str(payload.get("locomotive") or "").strip()
+            lbl = "Новая версия КП" if action == "new_version" else ("Дата версии КП" if action == "update_version" else "КП данные")
+            log_save_event(session_user_name(session), "Замер КП", f"{lbl} №{loco}" if loco else lbl)
+        except Exception:
+            pass
         return json_response(result)
     except Exception as exc:
         return json_response({"error": str(exc)}, status_code=400)

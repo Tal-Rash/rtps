@@ -219,6 +219,11 @@ async def api_save_vacations(request: Request, year: int = 2026):
 
     items = await request.json()
     result = await asyncio.to_thread(save_vacations, year, items)
+    try:
+        from rtps_common import log_save_event, session_user_name
+        log_save_event(session_user_name(session), "График отпусков", f"Год {year}")
+    except Exception:
+        pass
     return JSONResponse(result)
 
 

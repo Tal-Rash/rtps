@@ -255,6 +255,11 @@ async def api_save_state(request: Request, data: dict):
     trainings = data.get("trainings")
     order = data.get("order")
     await asyncio.to_thread(save_edu_state, trainings, order)
+    try:
+        from rtps_common import log_save_event, session_user_name
+        log_save_event(session_user_name(session), "Обучение", "Сохранение записей обучения")
+    except Exception:
+        pass
     return {"status": "ok"}
 
 

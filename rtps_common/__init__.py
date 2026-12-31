@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import datetime as dt
 import sqlite3
 from pathlib import Path
 from urllib.parse import unquote
+
+_RTPS_ROOT = Path(__file__).resolve().parent.parent
+_USERS_DB_DEFAULT = _RTPS_ROOT / "base" / "web_users.db"
+_MSK_TZ = dt.timezone(dt.timedelta(hours=3))
 
 
 def read_text(path: Path, default: str = "") -> str:
@@ -89,3 +94,43 @@ def module_can_edit(role: str, modules: str, module_name: str) -> bool:
 
 def decode_cookie_parts(*parts: str) -> tuple[str, str, str, str]:
     return tuple(unquote(part) for part in parts)  # type: ignore[return-value]
+
+
+def session_user_name(session) -> str:
+    """Извлекает ФИО пользователя из объекта сессии (словаря или кортежа)."""
+    if isinstance(session, dict):
+        return str(session.get("full_name") or session.get("user_name") or session.get("name") or "").strip()
+    if isinstance(session, (tuple, list)) and len(session) >= 4:
+        return str(session[3] or "").strip()
+    return ""
+
+
+def log_save_event(user_name: str, module_name: str, details: str = "", users_db: Path | None = None) -> None:
+    """Записывает событие сохранения данных в таблицу save_audit_logs (web_users.db, время МСК)."""
+    clean_user = str(user_name or "").strip() or "Неизвестно"
+    clean_mod = str(module_name or "").strip() or "Система"
+    clean_det = str(details or "").strip()
+    db_path = users_db or _USERS_DB_DEFAULT
+    if not db_path.parent.exists():
+        return
+    try:
+        saved_at = dt.datetime.now(_MSK_TZ).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S")
+        with sqlite3.connect(db_path, timeout=5) as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS save_audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_name TEXT NOT NULL,
+                    module_name TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    saved_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "INSERT INTO save_audit_logs (user_name, module_name, details, saved_at) VALUES (?, ?, ?, ?)",
+                (clean_user, clean_mod, clean_det, saved_at),
+            )
+    except Exception:
+        # Ошибка аудита не должна прерывать основное сохранение данных
+        pass

@@ -249,6 +249,11 @@ async def api_post_save(request: Request):
                             status_code=403,
                         )
         await asyncio.to_thread(save_state, payload)
+        try:
+            from rtps_common import log_save_event, session_user_name
+            log_save_event(session_user_name(session), "Справочник", f"Год {payload.get('year', '')}".strip())
+        except Exception:
+            pass
         return JSONResponse({"ok": True})
     except Exception as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)

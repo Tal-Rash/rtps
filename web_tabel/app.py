@@ -245,6 +245,11 @@ async def api_save_state(request: Request):
 
         # Выполняем сохранение в SQLite в пуле потоков для максимальной отзывчивости
         result = await asyncio.to_thread(save_state, payload)
+        try:
+            from rtps_common import log_save_event, session_user_name
+            log_save_event(session_user_name(session), "Табель учета", f"{payload.get('month', '')}.{payload.get('year', '')}")
+        except Exception:
+            pass
         elapsed = time.perf_counter() - t0
         print(f"[SAVE_TABEL] Успешно сохранено за {elapsed:.3f}с")
         return json_response(result)

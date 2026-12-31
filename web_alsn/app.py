@@ -192,6 +192,11 @@ async def api_save_state(request: Request):
 
     # Выполняем строго атомарное сохранение в SQLite в пуле потоков
     await asyncio.to_thread(save_state_to_db, locomotives, warehouse)
+    try:
+        from rtps_common import log_save_event, session_user_name
+        log_save_event(session_user_name(session), "АЛСН", f"Приборов: {len(warehouse)}, локомотивов: {len(locomotives)}")
+    except Exception:
+        pass
     elapsed = time.perf_counter() - t0
     print(f"[SAVE_ALSN] Успешно сохранено за {elapsed:.3f}с")
     return {"ok": True}

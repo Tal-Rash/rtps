@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Журнал входов и онлайн</title>
+  <title>Журнал входов, сохранений и онлайн</title>
   <style>
     body { margin:0; font-family:Segoe UI, Arial, sans-serif; background:#f4f7fb; color:#102033; padding:20px; }
-    .card { max-width:960px; margin:0 auto; background:#fff; border:1px solid #d9e2ef; border-radius:18px; padding:24px; box-shadow:0 12px 32px rgba(16,32,51,.08); }
+    .card { max-width:980px; margin:0 auto; background:#fff; border:1px solid #d9e2ef; border-radius:18px; padding:24px; box-shadow:0 12px 32px rgba(16,32,51,.08); }
     .top-bar { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:18px; }
     .top-actions { display:flex; gap:10px; align-items:center; }
     .btn { padding:7px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; color:#102033; font:inherit; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none; }
     .btn:hover { background:#f8fafc; }
     .btn-link { color:#276ef1; border-color:#bfdbfe; background:#eff6ff; }
-    .online-box { padding:14px 16px; border:1px solid #bbf7d0; border-radius:14px; background:#f0fdf4; margin-bottom:20px; }
+    .online-box { padding:14px 16px; border:1px solid #bbf7d0; border-radius:14px; background:#f0fdf4; margin-bottom:18px; }
     .online-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
     .online-title { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:700; color:#166534; }
     .online-dot { width:10px; height:10px; border-radius:999px; background:#16a34a; box-shadow:0 0 0 3px rgba(22,163,74,.2); display:inline-block; }
@@ -22,13 +22,19 @@
     .online-pill-mod { font-size:12px; font-weight:600; color:#1d4ed8; background:#eff6ff; padding:1px 8px; border-radius:999px; }
     .online-pill-ago { font-size:11px; color:#64748b; }
     .online-empty { font-size:13px; color:#64748b; }
-    table { width:100%; border-collapse:collapse; margin-top:8px; }
+    .tabs { display:flex; gap:8px; margin-bottom:12px; border-bottom:1px solid #e2e8f0; padding-bottom:10px; flex-wrap:wrap; }
+    .tab-btn { padding:8px 16px; border-radius:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+    .tab-btn.active { background:#276ef1; color:#fff; border-color:#276ef1; }
+    .tab-panel { display:none; }
+    .tab-panel.active { display:block; }
+    table { width:100%; border-collapse:collapse; margin-top:4px; }
     th, td { text-align:left; padding:10px 12px; border-bottom:1px solid #e2e8f0; font-size:14px; }
     th { background:#f8fafc; color:#475569; font-size:13px; font-weight:700; }
     tbody tr:hover { background:#f8fbff; }
     .ev-badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; }
     .ev-auth { background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; }
     .ev-visit { background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; }
+    .ev-save { background:#ecfdf3; color:#15803d; border:1px solid #bbf7d0; }
     .mod-text { color:#334155; font-size:13px; }
     .time-text { font-variant-numeric:tabular-nums; color:#475569; white-space:nowrap; }
   </style>
@@ -36,7 +42,7 @@
 <body>
   <div class="card">
     <div class="top-bar">
-      <h1 style="margin:0; font-size:22px;">Журнал входов и онлайн</h1>
+      <h1 style="margin:0; font-size:22px;">Журнал активности и онлайн</h1>
       <div class="top-actions">
         <button type="button" class="btn" onclick="refreshLogsNow()">Обновить</button>
         <a href="/" class="btn btn-link">На главную</a>
@@ -64,7 +70,12 @@
       </div>
     </div>
 
-    <div style="overflow-x:auto;">
+    <div class="tabs">
+      <button id="tabBtnVisits" type="button" class="tab-btn active" onclick="switchLogTab('visits')">Входы и визиты</button>
+      <button id="tabBtnSaves" type="button" class="tab-btn" onclick="switchLogTab('saves')">Сохранения в модулях (<span id="savesCount">{{ saves|length }}</span>)</button>
+    </div>
+
+    <div id="tabPanelVisits" class="tab-panel active" style="overflow-x:auto;">
       <table>
         <thead>
           <tr>
@@ -92,15 +103,50 @@
         </tbody>
       </table>
     </div>
+
+    <div id="tabPanelSaves" class="tab-panel" style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:60px;">ID</th>
+            <th>ФИО</th>
+            <th style="width:180px;">Модуль</th>
+            <th>Детали</th>
+            <th style="width:170px;">Время (МСК)</th>
+          </tr>
+        </thead>
+        <tbody id="savesBody">
+          {% for s in saves %}
+          <tr>
+            <td>{{ s.id }}</td>
+            <td><strong>{{ s.user_name }}</strong></td>
+            <td><span class="ev-badge ev-save">{{ s.module_name }}</span></td>
+            <td class="mod-text">{{ s.details or '—' }}</td>
+            <td class="time-text">{{ s.saved_at }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" style="text-align:center; color:#64748b;">Сохранений пока не зафиксировано</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 
   <script>
-    // Экранирование HTML для безопасного обновления таблицы
+    // Экранирование HTML для безопасного обновления таблиц
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    // Автообновление списка онлайн-пользователей и журнала без перезагрузки страницы
+    // Переключение вкладок журнала
+    function switchLogTab(tab) {
+      document.getElementById('tabBtnVisits')?.classList.toggle('active', tab === 'visits');
+      document.getElementById('tabBtnSaves')?.classList.toggle('active', tab === 'saves');
+      document.getElementById('tabPanelVisits')?.classList.toggle('active', tab === 'visits');
+      document.getElementById('tabPanelSaves')?.classList.toggle('active', tab === 'saves');
+    }
+
+    // Автообновление списка онлайн-пользователей, журнала входов и аудита сохранений
     async function refreshLogsNow() {
       try {
         const res = await fetch('/api/online-status', { cache: 'no-store' });
@@ -108,9 +154,12 @@
         const data = await res.json();
         const online = Array.isArray(data.online) ? data.online : [];
         const logs = Array.isArray(data.logs) ? data.logs : [];
+        const saves = Array.isArray(data.saves) ? data.saves : [];
 
         const cntEl = document.getElementById('onlineCount');
         if (cntEl) cntEl.textContent = String(online.length);
+        const savesCntEl = document.getElementById('savesCount');
+        if (savesCntEl) savesCntEl.textContent = String(saves.length);
         const timeEl = document.getElementById('serverTime');
         if (timeEl && data.server_time) timeEl.textContent = data.server_time;
 
@@ -140,6 +189,21 @@
                 </tr>
               `).join('')
             : '<tr><td colspan="5" style="text-align:center; color:#64748b;">Нет записей</td></tr>';
+        }
+
+        const savesBody = document.getElementById('savesBody');
+        if (savesBody) {
+          savesBody.innerHTML = saves.length
+            ? saves.map(s => `
+                <tr>
+                  <td>${esc(s.id)}</td>
+                  <td><strong>${esc(s.user_name)}</strong></td>
+                  <td><span class="ev-badge ev-save">${esc(s.module_name)}</span></td>
+                  <td class="mod-text">${esc(s.details || '—')}</td>
+                  <td class="time-text">${esc(s.saved_at)}</td>
+                </tr>
+              `).join('')
+            : '<tr><td colspan="5" style="text-align:center; color:#64748b;">Сохранений пока не зафиксировано</td></tr>';
         }
       } catch (_) {}
     }
