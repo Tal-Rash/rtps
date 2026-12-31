@@ -65,12 +65,27 @@
       justify-content: space-between;
       gap: 16px;
       align-items: center;
+      flex-wrap: wrap;
       background: rgba(255, 255, 255, .8);
       border: 1px solid var(--line);
       border-radius: 24px;
-      padding: 24px;
+      padding: 18px 24px;
       box-shadow: 0 12px 32px rgba(16, 32, 51, .06);
       backdrop-filter: blur(8px);
+    }
+
+    .hero-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .hero-alerts {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .title {
@@ -1072,17 +1087,14 @@
 <body>
   <div class="wrap">
     <div class="hero">
-      <div>
+      <div class="hero-left">
         <h1 class="title">Участок РТПС</h1>
-      </div>
-      <div class="top-right">
-        <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; align-items:center;">
+        <div class="hero-alerts">
           {{ UPCOMING_BUTTON | safe }}
           {{ OVERDUE_BUTTON | safe }}
-          <button id="helpBtn" class="badge help-btn" type="button" onclick="openHelpModal()"
-            title="Руководство пользователя">❓ Помощь</button>
-          <a class="badge" href="/logout">Выйти</a>
         </div>
+      </div>
+      <div class="top-right" style="flex-direction:row; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
         {% if IS_ADMIN %}
         <div class="user-menu-wrap" id="adminUserMenu">
           <button type="button" class="badge user-menu-btn" onclick="toggleAdminUserMenu(event)" aria-haspopup="true" aria-expanded="false">
@@ -1110,6 +1122,9 @@
         {% else %}
         <div class="badge">{{AUTH_BADGE}}</div>
         {% endif %}
+        <button id="helpBtn" class="badge help-btn" type="button" onclick="openHelpModal()"
+          title="Руководство пользователя">❓ Помощь</button>
+        <a class="badge" href="/logout">Выйти</a>
       </div>
     </div>
 
