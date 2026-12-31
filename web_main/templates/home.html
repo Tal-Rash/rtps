@@ -863,10 +863,35 @@
     .loco-clickable-name:hover { text-decoration: underline; }
 
     /* Стили быстрого поиска на главной */
-    .quick-search-wrap {
-      position: relative;
+    .quick-search-row-bar {
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
       margin: 0 0 18px;
     }
+    .quick-search-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+    }
+    .loco-bar-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 16px;
+      border-radius: 14px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      color: #1d4ed8;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(16, 32, 51, .04);
+      transition: background-color .15s ease, border-color .15s ease;
+    }
+    .loco-bar-btn:hover { background: #dbeafe; border-color: #93c5fd; }
     .quick-search-input-box {
       display: flex;
       align-items: center;
@@ -973,6 +998,8 @@
       .top-right { align-items: stretch; }
       .top-right > div:first-child { justify-content: flex-start !important; gap: 6px !important; }
       .badge { font-size: 12px; padding: 6px 10px; }
+      .quick-search-row-bar { flex-direction: column; }
+      .loco-bar-btn { justify-content: center; padding: 10px 14px; }
       .quick-search-kbd { display: none; }
       .quick-search-row { flex-direction: column; align-items: flex-start; gap: 6px; }
       .modal-card, .loco-modal-card { width: 98% !important; max-width: 98% !important; max-height: 92vh; border-radius: 14px; }
@@ -993,8 +1020,6 @@
       </div>
       <div class="top-right">
         <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; align-items:center;">
-          <button id="locoCardBtn" class="badge loco-card-btn" type="button" onclick="openLocoCardModal()"
-            title="Сводная карточка локомотива (КП, ремонты, АЛСН)">🚂 Локомотивы</button>
           {{ UPCOMING_BUTTON | safe }}
           {{ OVERDUE_BUTTON | safe }}
           {{ USERS_LINK | safe }}
@@ -1007,16 +1032,20 @@
       </div>
     </div>
 
-    <div class="quick-search-wrap" id="quickSearchWrap">
-      <div class="quick-search-input-box">
-        <span style="font-size:16px; color:#64748b;">🔍</span>
-        <input id="quickSearchInput" class="quick-search-input" type="text" autocomplete="off"
-          placeholder="Быстрый поиск: номер локомотива (767, 3346...) или фамилия сотрудника..."
-          onfocus="ensureQuickSearchIndex()" oninput="runQuickSearch(this.value)">
-        <button id="quickSearchClear" class="quick-search-clear" type="button" onclick="clearQuickSearch()" title="Очистить">&times;</button>
-        <span class="quick-search-kbd">Ctrl + K</span>
+    <div class="quick-search-row-bar">
+      <div class="quick-search-wrap" id="quickSearchWrap">
+        <div class="quick-search-input-box">
+          <span style="font-size:16px; color:#64748b;">🔍</span>
+          <input id="quickSearchInput" class="quick-search-input" type="text" autocomplete="off"
+            placeholder="Быстрый поиск: номер локомотива (767, 3346...) или фамилия сотрудника..."
+            onfocus="ensureQuickSearchIndex()" oninput="runQuickSearch(this.value)">
+          <button id="quickSearchClear" class="quick-search-clear" type="button" onclick="clearQuickSearch()" title="Очистить">&times;</button>
+          <span class="quick-search-kbd">Ctrl + K</span>
+        </div>
+        <div id="quickSearchResults" class="quick-search-results"></div>
       </div>
-      <div id="quickSearchResults" class="quick-search-results"></div>
+      <button id="locoCardBtn" class="loco-bar-btn" type="button" onclick="openLocoCardModal()"
+        title="Сводная карточка локомотива (КП, ремонты, АЛСН)">🚂 Карточка локомотива</button>
     </div>
 
     <div class="grid">
