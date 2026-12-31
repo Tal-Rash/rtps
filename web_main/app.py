@@ -420,6 +420,62 @@ async def api_heartbeat(request: Request, path: str = "/"):
     return Response(status_code=204)
 
 
+@app.get("/api/quick-search-index")
+async def api_quick_search_index(request: Request):
+    """Возвращает облегчённый индекс локомотивов и сотрудников для быстрого поиска на главной."""
+    session = get_current_session(request)
+    if not session:
+        return Response(content='{"error":"Unauthorized"}', status_code=401, media_type="application/json")
+
+    locomotives = list_active_locomotives(COMMON_DB_FILE)
+    employees: list[dict] = []
+    if COMMON_DB_FILE.exists():
+        try:
+            with connect_sqlite(COMMON_DB_FILE) as conn:
+                conn.row_factory = None
+                cur = conn.cursor()
+                y_row = cur.execute("SELECT MAX(y) FROM employees").fetchone()
+                max_y = int(y_row[0]) if y_row and y_row[0] is not None else dt.date.today().year
+                rows = cur.execute(
+                    """
+                    SELECT DISTINCT tab_num, name, COALESCE(pos, ''), COALESCE(exclude_date, '')
+                    FROM employees
+                    WHERE y=? AND TRIM(COALESCE(name, '')) <> ''
+                    ORDER BY rowid ASC
+                    """,
+                    (max_y,),
+                ).fetchall()
+                seen_tabs: set[str] = set()
+                for r in rows:
+                    tab_num = str(r[0] or "").strip()
+                    name = str(r[1] or "").strip()
+                    pos = str(r[2] or "").strip()
+                    exc = str(r[3] or "").strip()
+                    if exc:
+                        continue
+                    key = tab_num or name
+                    if key in seen_tabs:
+                        continue
+                    seen_tabs.add(key)
+                    digits = "".join(ch for ch in (tab_num or name) if ch.isdigit())
+                    num_part = int(digits) if digits else 0
+                    employees.append({
+                        "id": f"ID_{num_part:03d}" if num_part else tab_num,
+                        "num": num_part,
+                        "tab_num": tab_num,
+                        "name": f"Работник №{num_part}" if num_part else name,
+                        "pos": f"Должность №{num_part}" if num_part else pos,
+                    })
+        except Exception as exc:
+            print(f"[quick-search] Ошибка чтения сотрудников: {exc}")
+
+    return Response(
+        content=json.dumps({"locomotives": locomotives, "employees": employees}, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.get("/api/locomotives")
 async def api_locomotives(request: Request):
     """Возвращает список активных локомотивов для «Карточки локомотива»."""

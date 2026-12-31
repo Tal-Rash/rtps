@@ -855,6 +855,110 @@
       text-align: left;
     }
     .loco-clickable-name:hover { text-decoration: underline; }
+
+    /* Стили быстрого поиска на главной */
+    .quick-search-wrap {
+      position: relative;
+      margin: 0 0 18px;
+    }
+    .quick-search-input-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      box-shadow: 0 4px 14px rgba(16, 32, 51, .04);
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .quick-search-input-box:focus-within {
+      border-color: #276ef1;
+      box-shadow: 0 0 0 3px rgba(39, 110, 241, .14);
+    }
+    .quick-search-input {
+      flex: 1;
+      border: 0;
+      outline: none;
+      font: inherit;
+      font-size: 14px;
+      color: #0f172a;
+      background: transparent;
+    }
+    .quick-search-kbd {
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+    .quick-search-clear {
+      border: 0;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0 4px;
+      display: none;
+    }
+    .quick-search-clear:hover { color: #334155; }
+    .quick-search-results {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 6px);
+      z-index: 80;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, .14);
+      max-height: 420px;
+      overflow-y: auto;
+      display: none;
+      padding: 8px;
+    }
+    .quick-search-group-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: #64748b;
+      padding: 6px 10px 4px;
+    }
+    .quick-search-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      border-radius: 10px;
+    }
+    .quick-search-row:hover { background: #f8fafc; }
+    .quick-search-main { font-size: 14px; color: #0f172a; }
+    .quick-search-sub { font-size: 12px; color: #64748b; margin-left: 6px; }
+    .quick-search-links { display: flex; gap: 6px; flex-wrap: wrap; }
+    .qs-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid #dbe4f0;
+      background: #f8fbff;
+      color: #1d4ed8;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .qs-pill:hover { background: #eff6ff; border-color: #93c5fd; }
+    .qs-pill-primary { background: #276ef1; color: #fff; border-color: #276ef1; }
+    .qs-pill-primary:hover { background: #1d4ed8; }
   </style>
 </head>
 
@@ -878,6 +982,18 @@
         </div>
         <div class="badge">{{AUTH_BADGE}}</div>
       </div>
+    </div>
+
+    <div class="quick-search-wrap" id="quickSearchWrap">
+      <div class="quick-search-input-box">
+        <span style="font-size:16px; color:#64748b;">🔍</span>
+        <input id="quickSearchInput" class="quick-search-input" type="text" autocomplete="off"
+          placeholder="Быстрый поиск: номер локомотива (767, 3346...) или фамилия сотрудника..."
+          onfocus="ensureQuickSearchIndex()" oninput="runQuickSearch(this.value)">
+        <button id="quickSearchClear" class="quick-search-clear" type="button" onclick="clearQuickSearch()" title="Очистить">&times;</button>
+        <span class="quick-search-kbd">Ctrl + K</span>
+      </div>
+      <div id="quickSearchResults" class="quick-search-results"></div>
     </div>
 
     <div class="grid">
@@ -2366,10 +2482,152 @@
       }
     }
 
+    // Быстрый поиск по локомотивам и сотрудникам (с поддержкой локальных ПДн из браузера)
+    let quickSearchIndex = null;
+    let quickSearchLoading = false;
+
+    function loadLocalPdnMap() {
+      try {
+        const raw = localStorage.getItem('rtps_emp_dict') || localStorage.getItem('rtps_employees_full_dict');
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function resolveEmployeePdn(emp, pdnMap) {
+      const n = emp.num || 0;
+      const realName = (n && (pdnMap[`Работник №${n}`] || pdnMap[`СотрудникПолн №${n}`])) || pdnMap[emp.name] || emp.name;
+      const realPos = (n && pdnMap[`Должность №${n}`]) || pdnMap[emp.pos] || emp.pos;
+      const realTab = pdnMap[emp.id] || pdnMap[emp.tab_num] || emp.tab_num || emp.id;
+      return { realName, realPos, realTab };
+    }
+
+    async function ensureQuickSearchIndex() {
+      if (quickSearchIndex || quickSearchLoading) return;
+      quickSearchLoading = true;
+      try {
+        const res = await fetch('/api/quick-search-index', { cache: 'no-store' });
+        if (res.ok) {
+          quickSearchIndex = await res.json();
+          const input = document.getElementById('quickSearchInput');
+          if (input && input.value.trim()) runQuickSearch(input.value);
+        }
+      } catch (_) {
+      } finally {
+        quickSearchLoading = false;
+      }
+    }
+
+    function clearQuickSearch() {
+      const input = document.getElementById('quickSearchInput');
+      const box = document.getElementById('quickSearchResults');
+      const clearBtn = document.getElementById('quickSearchClear');
+      if (input) input.value = '';
+      if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+      if (clearBtn) clearBtn.style.display = 'none';
+      input?.focus();
+    }
+
+    function runQuickSearch(rawQuery) {
+      const q = String(rawQuery || '').trim().toLowerCase();
+      const box = document.getElementById('quickSearchResults');
+      const clearBtn = document.getElementById('quickSearchClear');
+      if (clearBtn) clearBtn.style.display = q ? 'inline-block' : 'none';
+      if (!box) return;
+      if (!q) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+      if (!quickSearchIndex) {
+        box.style.display = 'block';
+        box.innerHTML = '<div style="padding:12px; color:#64748b; font-size:13px;">Загрузка списка...</div>';
+        ensureQuickSearchIndex();
+        return;
+      }
+
+      const locos = (quickSearchIndex.locomotives || []).filter(l => {
+        const hay = `${l.series} ${l.number} ${l.label} ${l.inv} ${l.eight_digit}`.toLowerCase();
+        return hay.includes(q);
+      }).slice(0, 8);
+
+      const pdnMap = loadLocalPdnMap();
+      const emps = (quickSearchIndex.employees || []).map(emp => {
+        const resolved = resolveEmployeePdn(emp, pdnMap);
+        return { ...emp, ...resolved };
+      }).filter(emp => {
+        const hay = `${emp.realName} ${emp.realPos} ${emp.realTab} ${emp.id} ${emp.name}`.toLowerCase();
+        return hay.includes(q);
+      }).slice(0, 8);
+
+      let html = '';
+      if (locos.length) {
+        html += '<div class="quick-search-group-title">Локомотивы</div>';
+        html += locos.map(l => `
+          <div class="quick-search-row">
+            <div class="quick-search-main">
+              <strong>🚂 ${esc(l.label)}</strong>
+              ${l.inv ? `<span class="quick-search-sub">инв. ${esc(l.inv)}</span>` : ''}
+            </div>
+            <div class="quick-search-links">
+              <button type="button" class="qs-pill qs-pill-primary" onclick="clearQuickSearch(); openLocoCardModal('${esc(l.number)}')">Карточка</button>
+              <a class="qs-pill" href="/zamer-kp?locomotive=${encodeURIComponent(l.number)}">Замер КП</a>
+              <a class="qs-pill" href="/zamer-kp?locomotive=${encodeURIComponent(l.number)}&tab=wear">Износ</a>
+              <a class="qs-pill" href="/grafik-ppr">ППР</a>
+              <a class="qs-pill" href="/alsn">АЛСН</a>
+            </div>
+          </div>
+        `).join('');
+      }
+      if (emps.length) {
+        html += '<div class="quick-search-group-title">Сотрудники</div>';
+        html += emps.map(e => `
+          <div class="quick-search-row">
+            <div class="quick-search-main">
+              <strong>👤 ${esc(e.realName)}</strong>
+              ${e.realPos ? `<span class="quick-search-sub">${esc(e.realPos)}</span>` : ''}
+            </div>
+            <div class="quick-search-links">
+              <a class="qs-pill" href="/tabel">Табель</a>
+              <a class="qs-pill" href="/otpusk">Отпуска</a>
+              <a class="qs-pill" href="/edu">Обучение</a>
+              <a class="qs-pill" href="/spravochnik">Справочник</a>
+            </div>
+          </div>
+        `).join('');
+      }
+      if (!html) {
+        html = '<div style="padding:14px; text-align:center; color:#64748b; font-size:13px;">Ничего не найдено</div>';
+      }
+      box.innerHTML = html;
+      box.style.display = 'block';
+    }
+
+    document.addEventListener('click', function (ev) {
+      const wrap = document.getElementById('quickSearchWrap');
+      const box = document.getElementById('quickSearchResults');
+      if (wrap && box && !wrap.contains(ev.target)) {
+        box.style.display = 'none';
+      }
+    });
+
     document.addEventListener('keydown', function (ev) {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+        const input = document.getElementById('quickSearchInput');
+        if (input) {
+          ev.preventDefault();
+          input.focus();
+          input.select();
+        }
+      }
       if (ev.key === 'Escape') {
         const lm = document.getElementById('locoCardModal');
         if (lm && lm.style.display !== 'none') closeLocoCardModal();
+        const box = document.getElementById('quickSearchResults');
+        if (box && box.style.display !== 'none') box.style.display = 'none';
       }
     });
 
