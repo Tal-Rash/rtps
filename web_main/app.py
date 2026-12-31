@@ -25,6 +25,7 @@ if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
 from rtps_common import connect_sqlite, resolve_user_access, module_has_access, module_role
 from overdue import get_overdue_summary
+from locomotive_card import list_active_locomotives, get_locomotive_card
 
 DATA_DIR = ROOT / "data"
 SHARED_DATA_DIR = ROOT.parent / "data"
@@ -407,6 +408,33 @@ async def api_heartbeat(request: Request, path: str = "/"):
         return Response(status_code=204)
     _record_user_activity(session["full_name"], _resolve_module_name(path))
     return Response(status_code=204)
+
+
+@app.get("/api/locomotives")
+async def api_locomotives(request: Request):
+    """Возвращает список активных локомотивов для «Карточки локомотива»."""
+    session = get_current_session(request)
+    if not session:
+        return Response(content='{"error":"Unauthorized"}', status_code=401, media_type="application/json")
+    return Response(
+        content=json.dumps({"locomotives": list_active_locomotives(COMMON_DB_FILE)}, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/locomotive-card")
+async def api_locomotive_card(request: Request, number: str = ""):
+    """Возвращает сводную карточку локомотива (паспорт, КП, ремонты, АЛСН)."""
+    session = get_current_session(request)
+    if not session:
+        return Response(content='{"error":"Unauthorized"}', status_code=401, media_type="application/json")
+    data = get_locomotive_card(number.strip(), COMMON_DB_FILE)
+    return Response(
+        content=json.dumps(data, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/online-status")
