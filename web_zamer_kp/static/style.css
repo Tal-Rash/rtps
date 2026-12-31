@@ -302,6 +302,7 @@ input:focus, select:focus {
     .wear-side-delta.trend-better { color:#15803d; }
     .wear-side-empty .wear-side-num { color:#94a3b8; font-weight:400; }
     .wear-cell-margin { margin-top:3px; font-size:11px; color:#64748b; text-align:center; }
+    .wear-cell-forecast { margin-top:2px; font-size:10.5px; color:#2563eb; text-align:center; white-space:nowrap; }
     .wear-table td.wear-cell-warn { background:#fffbeb; }
     .wear-cell-margin.wear-cell-warn { color:#b45309; font-weight:600; }
     .wear-table td.wear-cell-danger { background:#fef2f2; }

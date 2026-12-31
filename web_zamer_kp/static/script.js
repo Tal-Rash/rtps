@@ -1429,6 +1429,90 @@ function evaluateWearMetricNorm(metricKey, leftMetric, rightMetric){
   return { level, marginText, label: cfg.label };
 }
 
+// Возвращает пороги норм (жёлтый/красный) для показателя анализа износа
+function getWearNormLimits(metricKey){
+  const cfg = WEAR_NORM_KEY_MAP[metricKey];
+  if (!cfg) return null;
+  const norm = wearNorms?.[cfg.normKey];
+  const yellow = wearChartNumber(norm?.yellow);
+  const red = wearChartNumber(norm?.red);
+  if (!Number.isFinite(yellow) && !Number.isFinite(red)) return null;
+  return { mode: cfg.mode, label: cfg.label, yellow, red };
+}
+
+// Рассчитывает прогноз срока до браковочного предела по скорости износа (после последней обточки)
+function estimateWearForecast(pairStr, metricKey){
+  const limits = getWearNormLimits(metricKey);
+  if (!limits || !Number.isFinite(limits.red)) return null;
+  const pairObj = (wearChartPairs || []).find(p => String(p?.wheel_pair || '').trim() === String(pairStr || '').trim());
+  const points = Array.isArray(pairObj?.points) ? pairObj.points : [];
+  if (points.length < 2) return null;
+
+  const parseIso = (s) => {
+    const m = String(s || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  };
+
+  let bestMonths = null;
+  let bestRate = null;
+  let bestTargetDate = null;
+
+  ['left', 'right'].forEach((side) => {
+    // Собираем валидные точки (дата + значение) для данной стороны
+    const series = [];
+    points.forEach((pt) => {
+      const dtObj = parseIso(pt?.measurement_date);
+      const val = wearChartNumber(pt?.metrics?.[metricKey]?.[side]);
+      if (dtObj && Number.isFinite(val)) series.push({ dt: dtObj, val });
+    });
+    if (series.length < 2) return;
+
+    // Отсекаем историю до последней обточки (резкого скачка в сторону «улучшения» >= 1,5 мм)
+    let startIdx = 0;
+    for (let i = 1; i < series.length; i += 1) {
+      const stepDelta = series[i].val - series[i - 1].val;
+      if (limits.mode === 'max' && stepDelta <= -1.5) startIdx = i;
+      if (limits.mode === 'min' && stepDelta >= 1.5) startIdx = i;
+    }
+    const seg = series.slice(startIdx);
+    if (seg.length < 2) return;
+
+    const first = seg[0];
+    const last = seg[seg.length - 1];
+    const spanDays = (last.dt.getTime() - first.dt.getTime()) / 86400000;
+    if (spanDays < 14) return;
+
+    const ratePerMonth = (last.val - first.val) / (spanDays / 30.4375);
+    const isWearing = limits.mode === 'max' ? (ratePerMonth > 0.03) : (ratePerMonth < -0.03);
+    if (!isWearing) return;
+
+    const margin = limits.mode === 'max' ? (limits.red - last.val) : (last.val - limits.red);
+    if (margin <= 0) return;
+
+    const monthsLeft = margin / Math.abs(ratePerMonth);
+    if (!Number.isFinite(monthsLeft) || monthsLeft <= 0 || monthsLeft > 36) return;
+
+    if (bestMonths === null || monthsLeft < bestMonths) {
+      bestMonths = monthsLeft;
+      bestRate = Math.abs(ratePerMonth);
+      const target = new Date(last.dt.getTime() + monthsLeft * 30.4375 * 86400000);
+      bestTargetDate = target;
+    }
+  });
+
+  if (bestMonths === null || !bestTargetDate) return null;
+  const mm = String(bestTargetDate.getMonth() + 1).padStart(2, '0');
+  const yyyy = bestTargetDate.getFullYear();
+  const shortText = bestMonths < 1.5 ? `~${Math.max(1, Math.round(bestMonths * 30))} дн.` : `~${Math.round(bestMonths)} мес.`;
+  return {
+    months: bestMonths,
+    shortText,
+    dateText: `${mm}.${yyyy}`,
+    tooltip: `Темп износа: ~${wearNumber(bestRate)} мм/мес · ориентировочно до предела (${wearNumber(limits.red)} мм): ${mm}.${yyyy}`,
+  };
+}
+
 // Формирует компактную строку для одной стороны (Л или П): значение + краткая дельта
 function renderWearSideMetric(metric, sideLabel){
   if (!metric || metric.latest === null || metric.latest === undefined || metric.latest === '') {
@@ -1521,12 +1605,17 @@ function renderWearAnalysisTable(){
       const metric = row.metrics?.[key] || null;
       const ev = evals[key];
       const cellCls = ev.level === 'danger' ? 'wear-cell-danger' : ev.level === 'warn' ? 'wear-cell-warn' : '';
+      const forecast = ev.level !== 'danger' ? estimateWearForecast(pairStr, key) : null;
+      const forecastHtml = forecast
+        ? `<div class="wear-cell-forecast" title="${esc(forecast.tooltip)}">до предела ${esc(forecast.shortText)} (${esc(forecast.dateText)})</div>`
+        : '';
       const marginHtml = ev.marginText ? `<div class="wear-cell-margin ${cellCls}">${esc(ev.marginText)}</div>` : '';
       return `
         <td class="wear-metric-cell ${cellCls}">
           ${renderWearSideMetric(metric?.left, 'Л')}
           ${renderWearSideMetric(metric?.right, 'П')}
           ${marginHtml}
+          ${forecastHtml}
         </td>
       `;
     };
@@ -1643,8 +1732,8 @@ function destroyWearCardCharts(){
   wearCardChartInstances = [];
 }
 
-// Вычисляет расширенные целочисленные границы оси Y с шагом сетки 1
-function computeWearYBounds(datasets){
+// Вычисляет расширенные целочисленные границы оси Y с шагом сетки 1 (с учётом линии нормы)
+function computeWearYBounds(datasets, metricKey = ''){
   const nums = [];
   (datasets || []).forEach(ds => {
     (ds.data || []).forEach(v => {
@@ -1652,8 +1741,21 @@ function computeWearYBounds(datasets){
     });
   });
   if (!nums.length) return {};
-  const rawMin = Math.min(...nums);
-  const rawMax = Math.max(...nums);
+  let rawMin = Math.min(...nums);
+  let rawMax = Math.max(...nums);
+
+  // Если браковочный предел находится рядом с данными (в пределах 6 мм), включаем его в видимую область
+  const limits = metricKey ? getWearNormLimits(metricKey) : null;
+  if (limits) {
+    [limits.yellow, limits.red].forEach((lim) => {
+      if (!Number.isFinite(lim)) return;
+      if (lim >= rawMin - 6 && lim <= rawMax + 6) {
+        rawMin = Math.min(rawMin, lim);
+        rawMax = Math.max(rawMax, lim);
+      }
+    });
+  }
+
   // Добавляем запас по 2 единицы сверху и снизу (для неотрицательных показателей не уходим ниже 0)
   const paddedMin = Math.floor(rawMin) - 2;
   const min = rawMin >= 0 ? Math.max(0, paddedMin) : paddedMin;
@@ -1661,9 +1763,63 @@ function computeWearYBounds(datasets){
   return { min, max, span: max - min };
 }
 
+// Плагин Chart.js для отрисовки пунктирных линий норм (жёлтый порог и красный браковочный предел)
+const wearLimitLinesPlugin = {
+  id: 'wearLimitLines',
+  afterDatasetsDraw(chart){
+    const limits = chart?.options?.plugins?.wearLimitLines;
+    if (!limits) return;
+    const { ctx, chartArea, scales } = chart;
+    const yScale = scales?.y;
+    if (!ctx || !chartArea || !yScale) return;
+
+    const drawLine = (val, color, bgColor, textLabel) => {
+      if (!Number.isFinite(val)) return;
+      const y = yScale.getPixelForValue(val);
+      if (y < chartArea.top - 2 || y > chartArea.bottom + 2) return;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = color;
+      ctx.moveTo(chartArea.left, y);
+      ctx.lineTo(chartArea.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Небольшой бейдж с подписью предела у правого края графика
+      ctx.font = '600 11px system-ui, -apple-system, Segoe UI, sans-serif';
+      const padX = 6;
+      const textW = ctx.measureText(textLabel).width;
+      const boxW = textW + padX * 2;
+      const boxH = 18;
+      const boxX = chartArea.right - boxW - 4;
+      const boxY = Math.max(chartArea.top + 2, Math.min(chartArea.bottom - boxH - 2, y - boxH - 3));
+      ctx.fillStyle = bgColor;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, 5);
+      else ctx.rect(boxX, boxY, boxW, boxH);
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(textLabel, boxX + padX, boxY + boxH / 2);
+      ctx.restore();
+    };
+
+    if (Number.isFinite(limits.yellow) && limits.yellow !== limits.red) {
+      drawLine(limits.yellow, '#b45309', 'rgba(255, 251, 235, 0.92)', `Внимание: ${wearNumber(limits.yellow)}`);
+    }
+    if (Number.isFinite(limits.red)) {
+      drawLine(limits.red, '#dc2626', 'rgba(254, 242, 242, 0.94)', `Предел: ${wearNumber(limits.red)}`);
+    }
+  },
+};
+
 // Создаёт единую конфигурацию Chart.js для графиков анализа износа КП
-function buildWearChartConfig({ labels, repairTypes = [], datasets, titleText = '', isPairMode = true, pairDetails = null }){
-  const yBounds = computeWearYBounds(datasets);
+function buildWearChartConfig({ labels, repairTypes = [], datasets, titleText = '', isPairMode = true, pairDetails = null, metricKey = '' }){
+  const yBounds = computeWearYBounds(datasets, metricKey);
+  const normLimits = metricKey ? getWearNormLimits(metricKey) : null;
   const yScale = {
     grid: {
       color: '#e5edf7',
@@ -1687,6 +1843,7 @@ function buildWearChartConfig({ labels, repairTypes = [], datasets, titleText = 
   return {
     type: 'line',
     data: { labels, datasets },
+    plugins: [wearLimitLinesPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -1699,6 +1856,7 @@ function buildWearChartConfig({ labels, repairTypes = [], datasets, titleText = 
         padding: { top: 4, right: 10, bottom: 2, left: 2 },
       },
       plugins: {
+        wearLimitLines: normLimits,
         title: {
           display: Boolean(titleText),
           text: titleText,
@@ -1909,6 +2067,7 @@ function renderWearChartsGrid(){
       datasets,
       titleText: '',
       isPairMode: true,
+      metricKey,
     });
     wearCardChartInstances.push(new Chart(ctx, cfg));
   });
@@ -2036,6 +2195,7 @@ function renderWearChart(){
       titleText: [metricLabel, 'Все КП', dateRange].filter(Boolean).join(' · '),
       isPairMode: false,
       pairDetails,
+      metricKey,
     });
     wearMainChartInstance = new Chart(ctx, cfg);
     empty.textContent = rawDates.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '';
@@ -2066,6 +2226,7 @@ function renderWearChart(){
     datasets,
     titleText: [metricLabel, `КП ${pairValue || '—'}`, dateRange].filter(Boolean).join(' · '),
     isPairMode: true,
+    metricKey,
   });
   wearMainChartInstance = new Chart(ctx, cfg);
   empty.textContent = rawDates.length < 2 ? 'Показан один замер — для линии нужен хотя бы ещё один.' : '';
