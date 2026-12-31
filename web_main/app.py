@@ -912,19 +912,15 @@ async def home_page(request: Request):
     # Фиксируем активность текущего пользователя на главной странице
     _record_user_activity(session["full_name"], "Главная")
 
-    users_link = ""
-    logs_link = ""
+    is_admin = session["role"] == "admin" or "admin" in session["modules"]
     pending_users_count = 0
-    if session["role"] == "admin" or "admin" in session["modules"]:
+    online_count = 0
+    if is_admin:
         with sqlite3.connect(DB_FILE) as conn:
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM users WHERE role='pending'")
             pending_users_count = int(cur.fetchone()[0] or 0)
         online_count = len(_get_online_users())
-        pending_badge = f' <span class="badge-alert">{pending_users_count}</span>' if pending_users_count > 0 else ""
-        online_badge = f' <span style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:1px 7px;border-radius:999px;background:#16a34a;color:#fff;font-size:12px;font-weight:700;" title="Пользователей онлайн">{online_count}</span>' if online_count > 0 else ""
-        users_link = f'<a class="badge badge-users" href="/users" style="background:#276ef1; color:#fff; border-color:#276ef1;">Управление доступом{pending_badge}</a>'
-        logs_link = f'<a class="badge" href="/logs" style="background:#475569; color:#fff; border-color:#475569;">Журнал{online_badge}</a>'
         
     # Формируем кнопки контроля приближающихся сроков и просрочек
     overdue_summary = get_overdue_summary(COMMON_DB_FILE, ALSN_DB_FILE, EQUIPMENT_DB_FILE)
@@ -974,9 +970,9 @@ async def home_page(request: Request):
         "request": request,
         "STARTED_AT": msk_now().strftime("%d.%m.%Y %H:%M"),
         "AUTH_BADGE": auth_badge,
-        "USERS_LINK": users_link,
+        "IS_ADMIN": is_admin,
         "PENDING_USERS_COUNT": pending_users_count,
-        "LOGS_LINK": logs_link,
+        "ONLINE_COUNT": online_count,
         "UPCOMING_BUTTON": upcoming_button,
         "OVERDUE_BUTTON": overdue_button,
         "OVERDUE_SUMMARY": overdue_summary,

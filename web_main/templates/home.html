@@ -992,6 +992,58 @@
     .qs-pill-primary { background: #276ef1; color: #fff; border-color: #276ef1; }
     .qs-pill-primary:hover { background: #1d4ed8; }
 
+    /* Выпадающее меню администратора на бейдже пользователя */
+    .user-menu-wrap { position: relative; display: inline-block; }
+    .user-menu-btn {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    .user-menu-btn:hover { background: #e5eeff; border-color: #93c5fd; }
+    .user-menu-caret { font-size: 11px; opacity: 0.75; transition: transform 0.15s; }
+    .user-menu-wrap.open .user-menu-caret { transform: rotate(180deg); }
+    .user-menu-dropdown {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      min-width: 230px;
+      background: #ffffff;
+      border: 1px solid #d9e2ef;
+      border-radius: 14px;
+      box-shadow: 0 14px 32px rgba(16, 32, 51, 0.16);
+      padding: 6px;
+      z-index: 600;
+    }
+    .user-menu-wrap.open .user-menu-dropdown { display: flex; flex-direction: column; gap: 4px; }
+    .user-menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      text-decoration: none;
+      color: #0f172a;
+      font-size: 14px;
+      font-weight: 600;
+      transition: background 0.12s;
+    }
+    .user-menu-item:hover { background: #eff6ff; color: #1d4ed8; }
+    .user-menu-online-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: #16a34a;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
     /* Мобильная адаптация для работы со смартфона в депо */
     @media (max-width: 720px) {
       .wrap { padding: 14px 12px 24px; }
@@ -1023,13 +1075,37 @@
         <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; align-items:center;">
           {{ UPCOMING_BUTTON | safe }}
           {{ OVERDUE_BUTTON | safe }}
-          {{ USERS_LINK | safe }}
-          {{ LOGS_LINK | safe }}
           <button id="helpBtn" class="badge help-btn" type="button" onclick="openHelpModal()"
             title="Руководство пользователя">❓ Помощь</button>
           <a class="badge" href="/logout">Выйти</a>
         </div>
+        {% if IS_ADMIN %}
+        <div class="user-menu-wrap" id="adminUserMenu">
+          <button type="button" class="badge user-menu-btn" onclick="toggleAdminUserMenu(event)" aria-haspopup="true" aria-expanded="false">
+            <span>{{AUTH_BADGE}}</span>
+            {% if PENDING_USERS_COUNT > 0 %}
+              <span class="badge-alert" title="Новые заявки на доступ">{{ PENDING_USERS_COUNT }}</span>
+            {% endif %}
+            <span class="user-menu-caret">▾</span>
+          </button>
+          <div class="user-menu-dropdown" role="menu">
+            <a class="user-menu-item" href="/users" role="menuitem">
+              <span>Управление доступом</span>
+              {% if PENDING_USERS_COUNT > 0 %}
+                <span class="badge-alert">{{ PENDING_USERS_COUNT }}</span>
+              {% endif %}
+            </a>
+            <a class="user-menu-item" href="/logs" role="menuitem">
+              <span>Журнал</span>
+              {% if ONLINE_COUNT > 0 %}
+                <span class="user-menu-online-pill" title="Пользователей онлайн">{{ ONLINE_COUNT }}</span>
+              {% endif %}
+            </a>
+          </div>
+        </div>
+        {% else %}
         <div class="badge">{{AUTH_BADGE}}</div>
+        {% endif %}
       </div>
     </div>
 
@@ -2766,11 +2842,27 @@
       box.style.display = 'block';
     }
 
+    // Выпадающее меню администратора (Управление доступом и Журнал)
+    function toggleAdminUserMenu(ev) {
+      if (ev) ev.stopPropagation();
+      const wrap = document.getElementById('adminUserMenu');
+      if (!wrap) return;
+      const isOpen = wrap.classList.toggle('open');
+      const btn = wrap.querySelector('.user-menu-btn');
+      if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }
+
     document.addEventListener('click', function (ev) {
       const wrap = document.getElementById('quickSearchWrap');
       const box = document.getElementById('quickSearchResults');
       if (wrap && box && !wrap.contains(ev.target)) {
         box.style.display = 'none';
+      }
+      const adminMenu = document.getElementById('adminUserMenu');
+      if (adminMenu && !adminMenu.contains(ev.target)) {
+        adminMenu.classList.remove('open');
+        const btn = adminMenu.querySelector('.user-menu-btn');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
       }
     });
 
@@ -2790,6 +2882,8 @@
         if (em && em.style.display !== 'none') closeEmpCardModal();
         const box = document.getElementById('quickSearchResults');
         if (box && box.style.display !== 'none') box.style.display = 'none';
+        const adminMenu = document.getElementById('adminUserMenu');
+        if (adminMenu && adminMenu.classList.contains('open')) adminMenu.classList.remove('open');
       }
     });
 
