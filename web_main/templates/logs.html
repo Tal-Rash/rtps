@@ -3,35 +3,152 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Журнал входов</title>
+  <title>Журнал входов и онлайн</title>
   <style>
     body { margin:0; font-family:Segoe UI, Arial, sans-serif; background:#f4f7fb; color:#102033; padding:20px; }
-    .card { max-width:800px; margin:0 auto; background:#fff; border:1px solid #d9e2ef; border-radius:18px; padding:24px; box-shadow:0 12px 32px rgba(16,32,51,.08); }
-    table { width:100%; border-collapse:collapse; margin-top:20px; }
-    th, td { text-align:left; padding:10px; border-bottom:1px solid #d9e2ef; }
-    .flex { display:flex; gap:10px; align-items:center; }
+    .card { max-width:960px; margin:0 auto; background:#fff; border:1px solid #d9e2ef; border-radius:18px; padding:24px; box-shadow:0 12px 32px rgba(16,32,51,.08); }
+    .top-bar { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:18px; }
+    .top-actions { display:flex; gap:10px; align-items:center; }
+    .btn { padding:7px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; color:#102033; font:inherit; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none; }
+    .btn:hover { background:#f8fafc; }
+    .btn-link { color:#276ef1; border-color:#bfdbfe; background:#eff6ff; }
+    .online-box { padding:14px 16px; border:1px solid #bbf7d0; border-radius:14px; background:#f0fdf4; margin-bottom:20px; }
+    .online-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+    .online-title { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:700; color:#166534; }
+    .online-dot { width:10px; height:10px; border-radius:999px; background:#16a34a; box-shadow:0 0 0 3px rgba(22,163,74,.2); display:inline-block; }
+    .online-meta { font-size:12px; color:#475569; }
+    .online-list { display:flex; flex-wrap:wrap; gap:8px; }
+    .online-pill { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:#fff; border:1px solid #bbf7d0; font-size:13px; color:#0f172a; }
+    .online-pill-mod { font-size:12px; font-weight:600; color:#1d4ed8; background:#eff6ff; padding:1px 8px; border-radius:999px; }
+    .online-pill-ago { font-size:11px; color:#64748b; }
+    .online-empty { font-size:13px; color:#64748b; }
+    table { width:100%; border-collapse:collapse; margin-top:8px; }
+    th, td { text-align:left; padding:10px 12px; border-bottom:1px solid #e2e8f0; font-size:14px; }
+    th { background:#f8fafc; color:#475569; font-size:13px; font-weight:700; }
+    tbody tr:hover { background:#f8fbff; }
+    .ev-badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; }
+    .ev-auth { background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; }
+    .ev-visit { background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; }
+    .mod-text { color:#334155; font-size:13px; }
+    .time-text { font-variant-numeric:tabular-nums; color:#475569; white-space:nowrap; }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="flex" style="justify-content:space-between; margin-bottom:20px;">
-        <h1 style="margin:0;">Журнал входов</h1>
-        <a href="/" style="color:#276ef1; text-decoration:none; font-weight:bold;">На главную</a>
+    <div class="top-bar">
+      <h1 style="margin:0; font-size:22px;">Журнал входов и онлайн</h1>
+      <div class="top-actions">
+        <button type="button" class="btn" onclick="refreshLogsNow()">Обновить</button>
+        <a href="/" class="btn btn-link">На главную</a>
+      </div>
     </div>
-    <div style="overflow-x: auto;">
-      <table>
-      <thead>
-        <tr><th>ID</th><th>ФИО</th><th>Время входа</th></tr>
-      </thead>
-      <tbody>
-        {% for l in logs %}
-        <tr><td>{{ l.id }}</td><td>{{ l.user_name }}</td><td>{{ l.login_time }}</td></tr>
+
+    <div class="online-box">
+      <div class="online-head">
+        <div class="online-title">
+          <span class="online-dot"></span>
+          <span>Сейчас онлайн: <span id="onlineCount">{{ online_users|length }}</span></span>
+        </div>
+        <div class="online-meta">Активность за последние 3 мин · МСК <span id="serverTime">{{ server_time }}</span></div>
+      </div>
+      <div id="onlineList" class="online-list">
+        {% for u in online_users %}
+          <span class="online-pill">
+            <strong>{{ u.user_name }}</strong>
+            <span class="online-pill-mod">{{ u.current_module }}</span>
+            <span class="online-pill-ago">{{ u.ago_text }}</span>
+          </span>
         {% else %}
-        <tr><td colspan='3'>{{ error_message or 'Нет записей' }}</td></tr>
+          <span class="online-empty">Сейчас никого нет онлайн</span>
         {% endfor %}
-      </tbody>
+      </div>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:60px;">ID</th>
+            <th>ФИО</th>
+            <th style="width:130px;">Событие</th>
+            <th style="width:180px;">Модуль</th>
+            <th style="width:170px;">Время (МСК)</th>
+          </tr>
+        </thead>
+        <tbody id="logsBody">
+          {% for l in logs %}
+          <tr>
+            <td>{{ l.id }}</td>
+            <td><strong>{{ l.user_name }}</strong></td>
+            <td>
+              <span class="ev-badge {% if l.event_type == 'Авторизация' %}ev-auth{% else %}ev-visit{% endif %}">{{ l.event_type }}</span>
+            </td>
+            <td class="mod-text">{{ l.module_name or '—' }}</td>
+            <td class="time-text">{{ l.login_time }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" style="text-align:center; color:#64748b;">{{ error_message or 'Нет записей' }}</td></tr>
+          {% endfor %}
+        </tbody>
       </table>
     </div>
   </div>
+
+  <script>
+    // Экранирование HTML для безопасного обновления таблицы
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // Автообновление списка онлайн-пользователей и журнала без перезагрузки страницы
+    async function refreshLogsNow() {
+      try {
+        const res = await fetch('/api/online-status', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const online = Array.isArray(data.online) ? data.online : [];
+        const logs = Array.isArray(data.logs) ? data.logs : [];
+
+        const cntEl = document.getElementById('onlineCount');
+        if (cntEl) cntEl.textContent = String(online.length);
+        const timeEl = document.getElementById('serverTime');
+        if (timeEl && data.server_time) timeEl.textContent = data.server_time;
+
+        const onlineList = document.getElementById('onlineList');
+        if (onlineList) {
+          onlineList.innerHTML = online.length
+            ? online.map(u => `
+                <span class="online-pill">
+                  <strong>${esc(u.user_name)}</strong>
+                  <span class="online-pill-mod">${esc(u.current_module || 'Главная')}</span>
+                  <span class="online-pill-ago">${esc(u.ago_text || '')}</span>
+                </span>
+              `).join('')
+            : '<span class="online-empty">Сейчас никого нет онлайн</span>';
+        }
+
+        const logsBody = document.getElementById('logsBody');
+        if (logsBody) {
+          logsBody.innerHTML = logs.length
+            ? logs.map(l => `
+                <tr>
+                  <td>${esc(l.id)}</td>
+                  <td><strong>${esc(l.user_name)}</strong></td>
+                  <td><span class="ev-badge ${l.event_type === 'Авторизация' ? 'ev-auth' : 'ev-visit'}">${esc(l.event_type || 'Авторизация')}</span></td>
+                  <td class="mod-text">${esc(l.module_name || '—')}</td>
+                  <td class="time-text">${esc(l.login_time)}</td>
+                </tr>
+              `).join('')
+            : '<tr><td colspan="5" style="text-align:center; color:#64748b;">Нет записей</td></tr>';
+        }
+      } catch (_) {}
+    }
+
+    // Обновляем каждые 30 секунд, пока открыта вкладка журнала
+    setInterval(() => {
+      if (document.visibilityState !== 'hidden') refreshLogsNow();
+    }, 30000);
+  </script>
+  <script src="/help-modal.js"></script>
 </body>
 </html>

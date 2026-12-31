@@ -105,7 +105,25 @@ def init_db() -> None:
                 CREATE TABLE IF NOT EXISTS login_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_name TEXT NOT NULL,
-                    login_time TEXT NOT NULL
+                    login_time TEXT NOT NULL,
+                    event_type TEXT NOT NULL DEFAULT 'Авторизация',
+                    module_name TEXT NOT NULL DEFAULT ''
+                )
+            """)
+            # Безопасная миграция старой таблицы login_logs (добавляем тип события и модуль)
+            log_cols = {row[1] for row in conn.execute("PRAGMA table_info(login_logs)").fetchall()}
+            if "event_type" not in log_cols:
+                conn.execute("ALTER TABLE login_logs ADD COLUMN event_type TEXT NOT NULL DEFAULT 'Авторизация'")
+            if "module_name" not in log_cols:
+                conn.execute("ALTER TABLE login_logs ADD COLUMN module_name TEXT NOT NULL DEFAULT ''")
+            # Таблица текущего онлайна и времени последнего визита пользователей
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS user_presence (
+                    user_name TEXT PRIMARY KEY,
+                    last_seen TEXT NOT NULL,
+                    last_seen_ts INTEGER NOT NULL,
+                    current_module TEXT NOT NULL DEFAULT '',
+                    last_visit_logged_ts INTEGER NOT NULL DEFAULT 0
                 )
             """)
             cur = conn.cursor()
@@ -200,6 +218,27 @@ HELP_MODAL_JS = """
     overlay.style.display = 'flex';
     return false;
   };
+
+  // Отправка пульса активности (heartbeat) для отслеживания онлайна и повторных визитов
+  function sendRtpsHeartbeat() {
+    if (document.visibilityState === 'hidden') return;
+    try {
+      const path = (window.location && window.location.pathname) ? window.location.pathname : '/';
+      fetch('/api/heartbeat?path=' + encodeURIComponent(path), {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true
+      }).catch(function () {});
+    } catch (_) {}
+  }
+  if (!window.__rtpsHeartbeatStarted) {
+    window.__rtpsHeartbeatStarted = true;
+    sendRtpsHeartbeat();
+    setInterval(sendRtpsHeartbeat, 60000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') sendRtpsHeartbeat();
+    });
+  }
 })();
 """
 
@@ -230,6 +269,164 @@ MSK_TZ = dt.timezone(dt.timedelta(hours=3))
 def msk_now() -> dt.datetime:
     """Возвращает текущее время в часовом поясе Москвы (UTC+3)."""
     return dt.datetime.now(MSK_TZ).replace(tzinfo=None)
+
+
+# Интервал (сек), в течение которого пользователь считается онлайн, и пауза между записями визитов
+ONLINE_WINDOW_SECONDS = 180
+VISIT_LOG_COOLDOWN_SECONDS = 1800
+
+
+def _resolve_module_name(path_str: str) -> str:
+    """Определяет человекочитаемое название модуля по URL-пути."""
+    p = str(path_str or "/").strip().lower()
+    if p.startswith("/grafik-ppr"):
+        return "График ППР"
+    if p.startswith("/zamer-kp"):
+        return "Замер КП"
+    if p.startswith("/tabel"):
+        return "Табель учета"
+    if p.startswith("/otpusk"):
+        return "График отпусков"
+    if p.startswith("/edu"):
+        return "Обучение"
+    if p.startswith("/alsn"):
+        return "АЛСН"
+    if p.startswith("/equipment"):
+        return "Оборудование"
+    if p.startswith("/spravochnik"):
+        return "Справочник"
+    if p.startswith("/logs"):
+        return "Журнал"
+    if p.startswith("/users"):
+        return "Управление доступом"
+    return "Главная"
+
+
+def _record_user_activity(user_name: str, module_name: str, force_event_type: str | None = None) -> None:
+    """Обновляет статус онлайна пользователя и при необходимости добавляет запись в журнал входов/визитов."""
+    clean_name = str(user_name or "").strip()
+    if not clean_name:
+        return
+    now_dt = msk_now()
+    now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    now_ts = int(time.time())
+    mod = str(module_name or "Главная").strip()
+    try:
+        with connect_sqlite(DB_FILE) as conn:
+            row = conn.execute(
+                "SELECT last_visit_logged_ts FROM user_presence WHERE user_name=?",
+                (clean_name,),
+            ).fetchone()
+            prev_logged_ts = int(row[0] or 0) if row else 0
+            should_log = bool(force_event_type) or (now_ts - prev_logged_ts >= VISIT_LOG_COOLDOWN_SECONDS)
+            new_logged_ts = now_ts if should_log else prev_logged_ts
+
+            conn.execute(
+                """
+                INSERT INTO user_presence (user_name, last_seen, last_seen_ts, current_module, last_visit_logged_ts)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_name) DO UPDATE SET
+                    last_seen = excluded.last_seen,
+                    last_seen_ts = excluded.last_seen_ts,
+                    current_module = excluded.current_module,
+                    last_visit_logged_ts = excluded.last_visit_logged_ts
+                """,
+                (clean_name, now_str, now_ts, mod, new_logged_ts),
+            )
+            if should_log:
+                ev_type = force_event_type or "Визит"
+                conn.execute(
+                    "INSERT INTO login_logs (user_name, login_time, event_type, module_name) VALUES (?, ?, ?, ?)",
+                    (clean_name, now_str, ev_type, mod),
+                )
+    except Exception as exc:
+        print(f"[presence] Ошибка записи активности: {exc}")
+
+
+def _get_online_users(window_seconds: int = ONLINE_WINDOW_SECONDS) -> list[dict]:
+    """Возвращает список пользователей, проявлявших активность за последние window_seconds секунд."""
+    cutoff_ts = int(time.time()) - int(window_seconds)
+    online: list[dict] = []
+    try:
+        with connect_sqlite(DB_FILE) as conn:
+            rows = conn.execute(
+                """
+                SELECT user_name, last_seen, last_seen_ts, current_module
+                FROM user_presence
+                WHERE last_seen_ts >= ?
+                ORDER BY last_seen_ts DESC
+                """,
+                (cutoff_ts,),
+            ).fetchall()
+            now_ts = int(time.time())
+            for r in rows:
+                ago_sec = max(0, now_ts - int(r[2] or 0))
+                ago_text = "только что" if ago_sec < 30 else f"{max(1, ago_sec // 60)} мин. назад"
+                online.append({
+                    "user_name": r[0],
+                    "last_seen": r[1],
+                    "time_short": str(r[1] or "")[11:16],
+                    "current_module": r[3] or "Главная",
+                    "ago_text": ago_text,
+                })
+    except Exception as exc:
+        print(f"[presence] Ошибка чтения онлайна: {exc}")
+    return online
+
+
+def _get_recent_logs(limit: int = 150) -> list[dict]:
+    """Возвращает последние записи журнала входов и визитов."""
+    logs: list[dict] = []
+    with connect_sqlite(DB_FILE) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, user_name, login_time, COALESCE(event_type, 'Авторизация'), COALESCE(module_name, '')
+            FROM login_logs
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        for l in rows:
+            logs.append({
+                "id": l[0],
+                "user_name": l[1],
+                "login_time": l[2],
+                "event_type": l[3] or "Авторизация",
+                "module_name": l[4] or "",
+            })
+    return logs
+
+
+@app.post("/api/heartbeat")
+@app.get("/api/heartbeat")
+async def api_heartbeat(request: Request, path: str = "/"):
+    """Принимает пульс активности пользователя из любого модуля для онлайна и журнала визитов."""
+    session = get_current_session(request)
+    if not session:
+        return Response(status_code=204)
+    _record_user_activity(session["full_name"], _resolve_module_name(path))
+    return Response(status_code=204)
+
+
+@app.get("/api/online-status")
+async def api_online_status(request: Request):
+    """Возвращает текущий список онлайн-пользователей и свежий журнал (только для администратора)."""
+    session = get_current_session(request)
+    if not session or (session["role"] != "admin" and "admin" not in session["modules"]):
+        return Response(content='{"error":"Forbidden"}', status_code=403, media_type="application/json")
+    return Response(
+        content=json.dumps(
+            {
+                "online": _get_online_users(),
+                "logs": _get_recent_logs(150),
+                "server_time": msk_now().strftime("%H:%M:%S"),
+            },
+            ensure_ascii=False,
+        ),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def _session_max_age(role: str, modules: str) -> int:
@@ -341,6 +538,9 @@ async def home_page(request: Request):
     
     auth_badge = f"{session['full_name']} ({role_label})"
     
+    # Фиксируем активность текущего пользователя на главной странице
+    _record_user_activity(session["full_name"], "Главная")
+
     users_link = ""
     logs_link = ""
     pending_users_count = 0
@@ -349,9 +549,11 @@ async def home_page(request: Request):
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM users WHERE role='pending'")
             pending_users_count = int(cur.fetchone()[0] or 0)
+        online_count = len(_get_online_users())
         pending_badge = f' <span class="badge-alert">{pending_users_count}</span>' if pending_users_count > 0 else ""
+        online_badge = f' <span style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:1px 7px;border-radius:999px;background:#16a34a;color:#fff;font-size:12px;font-weight:700;" title="Пользователей онлайн">{online_count}</span>' if online_count > 0 else ""
         users_link = f'<a class="badge badge-users" href="/users" style="background:#276ef1; color:#fff; border-color:#276ef1;">Управление доступом{pending_badge}</a>'
-        logs_link = '<a class="badge" href="/logs" style="background:#475569; color:#fff; border-color:#475569;">Журнал</a>'
+        logs_link = f'<a class="badge" href="/logs" style="background:#475569; color:#fff; border-color:#475569;">Журнал{online_badge}</a>'
         
     # Формируем кнопки контроля приближающихся сроков и просрочек
     overdue_summary = get_overdue_summary(COMMON_DB_FILE, ALSN_DB_FILE, EQUIPMENT_DB_FILE)
@@ -478,8 +680,7 @@ async def login_post(request: Request, response: Response, password: str = Form(
         
         if client_ip in FAILED_ATTEMPTS: del FAILED_ATTEMPTS[client_ip]
         
-        with sqlite3.connect(DB_FILE) as conn:
-            conn.execute("INSERT INTO login_logs (user_name, login_time) VALUES (?, ?)", (user[1], msk_now().strftime("%Y-%m-%d %H:%M:%S")))
+        _record_user_activity(user[1], _resolve_module_name(next_url), force_event_type="Авторизация")
             
         cookie_val = _cookie_value(str(user[0]), user[2], user[3] or "", user[1])
         redirect = RedirectResponse(next_url or "/", status_code=303)
@@ -730,19 +931,28 @@ async def logs_page(request: Request):
     session = get_current_session(request)
     if not session or (session["role"] != "admin" and "admin" not in session["modules"]):
         return RedirectResponse("/", status_code=303)
-        
+
+    _record_user_activity(session["full_name"], "Журнал")
     logs = []
+    online_users = []
     error_message = ""
     try:
-        with sqlite3.connect(DB_FILE) as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT id, user_name, login_time FROM login_logs ORDER BY id DESC LIMIT 100")
-            for l in cur.fetchall():
-                logs.append({"id": l[0], "user_name": l[1], "login_time": l[2]})
+        online_users = _get_online_users()
+        logs = _get_recent_logs(150)
     except Exception as e:
         error_message = f"Ошибка БД: {e}"
-        
-    return templates.TemplateResponse(request=request, name="logs.html", context={"request": request, "logs": logs, "error_message": error_message})
+
+    return templates.TemplateResponse(
+        request=request,
+        name="logs.html",
+        context={
+            "request": request,
+            "logs": logs,
+            "online_users": online_users,
+            "server_time": msk_now().strftime("%H:%M:%S"),
+            "error_message": error_message,
+        },
+    )
 
 @app.get("/grafik-ppr")
 async def redir_grafik():

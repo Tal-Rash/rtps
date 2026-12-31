@@ -2033,6 +2033,20 @@
         }
       }
     })();
+
+    // Пульс активности (heartbeat) на главной странице для отслеживания онлайна
+    (function startHomeHeartbeat() {
+      const isEmbed = new URLSearchParams(window.location.search).get('embed') === '1';
+      if (isEmbed) return;
+      const ping = () => {
+        if (document.visibilityState === 'hidden') return;
+        fetch('/api/heartbeat?path=%2F', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(() => {});
+      };
+      setInterval(ping, 60000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') ping();
+      });
+    })();
   </script>
 </body>
 
