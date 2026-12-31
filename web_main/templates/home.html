@@ -881,6 +881,8 @@
 
     /* Стили быстрого поиска на главной */
     .quick-search-row-bar {
+      position: relative;
+      z-index: 150;
       display: flex;
       gap: 12px;
       align-items: stretch;
@@ -1063,6 +1065,43 @@
       font-weight: 700;
     }
 
+    .cards-menu-wrap { position: relative; display: flex; }
+    .cards-menu-wrap .loco-bar-btn { outline: none; }
+    .cards-menu-wrap .loco-bar-btn:focus-visible { box-shadow: 0 0 0 3px rgba(39, 110, 241, 0.25); }
+    .cards-menu-wrap.open .user-menu-caret { transform: rotate(180deg); }
+    .cards-menu-dropdown {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      min-width: 220px;
+      background: #ffffff;
+      border: 1px solid #d9e2ef;
+      border-radius: 14px;
+      box-shadow: 0 14px 32px rgba(16, 32, 51, 0.16);
+      padding: 6px;
+      z-index: 250;
+    }
+    .cards-menu-wrap.open .cards-menu-dropdown { display: flex; flex-direction: column; gap: 4px; }
+    .cards-menu-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 9px 12px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #0f172a;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .cards-menu-btn:hover { background: #eff6ff; color: #1d4ed8; }
+
     /* Мобильная адаптация для работы со смартфона в депо */
     @media (max-width: 720px) {
       .wrap { padding: 14px 12px 24px; }
@@ -1140,8 +1179,17 @@
         </div>
         <div id="quickSearchResults" class="quick-search-results"></div>
       </div>
-      <button id="locoCardBtn" class="loco-bar-btn" type="button" onclick="openLocoCardModal()"
-        title="Сводная карточка локомотива (КП, ремонты, АЛСН)">Карточка локомотива</button>
+      <div class="cards-menu-wrap" id="cardsMenuWrap">
+        <button id="locoCardBtn" class="loco-bar-btn" type="button" onclick="toggleCardsMenu(event)"
+          aria-haspopup="true" aria-expanded="false" title="Сводные карточки локомотивов и сотрудников">
+          <span>Карточки</span>
+          <span class="user-menu-caret">▾</span>
+        </button>
+        <div class="cards-menu-dropdown" role="menu">
+          <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openLocoCardModal()">Карточка локомотива</button>
+          <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openEmpCardModal()">Карточка сотрудника</button>
+        </div>
+      </div>
     </div>
 
     <div class="grid">
@@ -2910,6 +2958,24 @@
       box.style.display = 'block';
     }
 
+    // Выпадающее меню «Карточки» (локомотива и сотрудника)
+    function toggleCardsMenu(ev) {
+      if (ev) ev.stopPropagation();
+      const wrap = document.getElementById('cardsMenuWrap');
+      if (!wrap) return;
+      const isOpen = wrap.classList.toggle('open');
+      const btn = wrap.querySelector('.loco-bar-btn');
+      if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }
+
+    function closeCardsMenu() {
+      const wrap = document.getElementById('cardsMenuWrap');
+      if (!wrap) return;
+      wrap.classList.remove('open');
+      const btn = wrap.querySelector('.loco-bar-btn');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
     // Выпадающее меню администратора (Управление доступом и Журнал)
     function toggleAdminUserMenu(ev) {
       if (ev) ev.stopPropagation();
@@ -2932,6 +2998,10 @@
         const btn = adminMenu.querySelector('.user-menu-btn');
         if (btn) btn.setAttribute('aria-expanded', 'false');
       }
+      const cardsMenu = document.getElementById('cardsMenuWrap');
+      if (cardsMenu && !cardsMenu.contains(ev.target)) {
+        closeCardsMenu();
+      }
     });
 
     document.addEventListener('keydown', function (ev) {
@@ -2952,6 +3022,7 @@
         if (box && box.style.display !== 'none') box.style.display = 'none';
         const adminMenu = document.getElementById('adminUserMenu');
         if (adminMenu && adminMenu.classList.contains('open')) adminMenu.classList.remove('open');
+        closeCardsMenu();
       }
     });
 
