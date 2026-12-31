@@ -865,9 +865,9 @@
     /* Стили быстрого поиска на главной */
     .quick-search-row-bar {
       display: flex;
-      gap: 10px;
+      gap: 12px;
       align-items: stretch;
-      margin: 0 0 18px;
+      margin: 14px 0 18px;
     }
     .quick-search-wrap {
       position: relative;
@@ -878,20 +878,21 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 0 16px;
+      padding: 0 18px;
       border-radius: 14px;
-      border: 1px solid #bfdbfe;
-      background: #eff6ff;
-      color: #1d4ed8;
+      border: 1px solid #1d4ed8;
+      background: linear-gradient(180deg, #276ef1 0%, #1d4ed8 100%);
+      color: #ffffff;
       font: inherit;
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
-      box-shadow: 0 4px 14px rgba(16, 32, 51, .04);
-      transition: background-color .15s ease, border-color .15s ease;
+      box-shadow: 0 6px 16px rgba(39, 110, 241, .24);
+      transition: filter .15s ease, transform .12s ease;
     }
-    .loco-bar-btn:hover { background: #dbeafe; border-color: #93c5fd; }
+    .loco-bar-btn:hover { filter: brightness(1.06); }
+    .loco-bar-btn:active { transform: translateY(1px); }
     .quick-search-input-box {
       display: flex;
       align-items: center;
