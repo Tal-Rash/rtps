@@ -40,8 +40,14 @@
     .ev-auth { background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; }
     .ev-visit { background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; }
     .ev-save { background:#ecfdf3; color:#15803d; border:1px solid #bbf7d0; }
+    .ev-err { background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; }
     .mod-text { color:#334155; font-size:13px; }
     .time-text { font-variant-numeric:tabular-nums; color:#475569; white-space:nowrap; }
+    .sys-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin-bottom:16px; }
+    .sys-card { padding:14px 16px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; }
+    .sys-card-title { font-size:12px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:.03em; margin-bottom:6px; }
+    .sys-card-main { font-size:18px; font-weight:800; color:#0f172a; margin-bottom:4px; }
+    .sys-card-sub { font-size:12px; color:#475569; line-height:1.45; }
   </style>
 </head>
 <body>
@@ -79,9 +85,10 @@
     <div class="tabs">
       <button id="tabBtnVisits" type="button" class="tab-btn active" onclick="switchLogTab('visits')">Входы и визиты</button>
       <button id="tabBtnSaves" type="button" class="tab-btn" onclick="switchLogTab('saves')">Сохранения в модулях (<span id="savesCount">{{ saves|length }}</span>)</button>
+      <button id="tabBtnSystem" type="button" class="tab-btn" onclick="switchLogTab('system')">Статус системы</button>
     </div>
 
-    <div class="filters-bar">
+    <div id="logFiltersBar" class="filters-bar">
       <input id="logFilterSearch" class="filter-input" type="text" placeholder="Поиск по ФИО, модулю или деталям..." oninput="renderFilteredTables()">
       <select id="logFilterModule" class="filter-select" onchange="renderFilteredTables()">
         <option value="">Все модули</option>
@@ -133,6 +140,10 @@
         <tbody id="savesBody"></tbody>
       </table>
     </div>
+
+    <div id="tabPanelSystem" class="tab-panel">
+      <div id="systemStatusContainer" style="color:#64748b; padding:18px 0;">Нажмите на вкладку для проверки состояния системы...</div>
+    </div>
   </div>
 
   <script>
@@ -151,10 +162,91 @@
       activeLogTab = tab;
       document.getElementById('tabBtnVisits')?.classList.toggle('active', tab === 'visits');
       document.getElementById('tabBtnSaves')?.classList.toggle('active', tab === 'saves');
+      document.getElementById('tabBtnSystem')?.classList.toggle('active', tab === 'system');
       document.getElementById('tabPanelVisits')?.classList.toggle('active', tab === 'visits');
       document.getElementById('tabPanelSaves')?.classList.toggle('active', tab === 'saves');
+      document.getElementById('tabPanelSystem')?.classList.toggle('active', tab === 'system');
+      const filtersBar = document.getElementById('logFiltersBar');
+      if (filtersBar) filtersBar.style.display = tab === 'system' ? 'none' : '';
       const evSel = document.getElementById('logFilterEvent');
       if (evSel) evSel.style.display = tab === 'visits' ? '' : 'none';
+      if (tab === 'system') loadSystemStatus();
+    }
+
+    // Загрузка и отображение статуса БД, бэкапов и модулей
+    async function loadSystemStatus() {
+      const container = document.getElementById('systemStatusContainer');
+      if (!container) return;
+      container.innerHTML = '<div style="padding:18px 0; color:#64748b;">Проверка баз данных и сервисов...</div>';
+      try {
+        const res = await fetch('/api/system-status', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const dbs = Array.isArray(data.databases) ? data.databases : [];
+        const b = data.backup || {};
+        const svcs = Array.isArray(data.services) ? data.services : [];
+
+        const dbCards = dbs.map(d => `
+          <div class="sys-card">
+            <div class="sys-card-title">${esc(d.label)}</div>
+            <div class="sys-card-main">${esc(d.size_str)}</div>
+            <div class="sys-card-sub">Обновлена: ${esc(d.updated_at)}</div>
+          </div>
+        `).join('');
+
+        const backupCard = `
+          <div class="sys-card">
+            <div class="sys-card-title">Резервные копии (backups/)</div>
+            <div class="sys-card-main">${b.exists ? esc(b.latest_date) : 'Нет архивов'}</div>
+            <div class="sys-card-sub">
+              ${b.exists
+                ? `${esc(b.latest_name)} (${esc(b.latest_size)}) · всего копий: ${esc(b.count)}`
+                : 'Автобэкапы в папке backups/ не найдены (можно скачать вручную кнопкой «⬇ Бэкап БД»)'}
+            </div>
+          </div>
+        `;
+
+        const svcRows = svcs.map(s => `
+          <tr>
+            <td><strong>${esc(s.title)}</strong></td>
+            <td class="mod-text"><a href="${esc(s.path)}" style="color:#276ef1; text-decoration:none;">${esc(s.path)}</a></td>
+            <td class="time-text">:${esc(s.port)}</td>
+            <td class="mod-text">${esc(s.service || '—')}</td>
+            <td>
+              ${s.online
+                ? `<span class="ev-badge ev-save">Работает${s.latency_ms !== null ? ' · ' + s.latency_ms + ' мс' : ''}</span>`
+                : `<span class="ev-badge ev-err">Недоступен</span>`}
+            </td>
+          </tr>
+        `).join('');
+
+        container.innerHTML = `
+          <div class="sys-grid">
+            ${dbCards}
+            ${backupCard}
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin:8px 0 6px; flex-wrap:wrap; gap:8px;">
+            <strong style="font-size:14px; color:#0f172a;">Веб-модули комплекса: активны ${esc(data.online_services)} из ${esc(data.total_services)}</strong>
+            <span style="font-size:12px; color:#64748b;">Проверено: ${esc(data.checked_at)} (МСК)</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Модуль</th>
+                  <th>Маршрут</th>
+                  <th style="width:85px;">Порт</th>
+                  <th>Служба systemd</th>
+                  <th style="width:170px;">Статус</th>
+                </tr>
+              </thead>
+              <tbody>${svcRows || '<tr><td colspan="5" style="text-align:center; color:#64748b;">Список модулей не найден</td></tr>'}</tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        container.innerHTML = `<div style="color:#b91c1c; padding:16px 0;">Не удалось загрузить статус системы: ${esc(err.message)}</div>`;
+      }
     }
 
     // Сброс всех фильтров
@@ -254,6 +346,7 @@
             : '<span class="online-empty">Сейчас никого нет онлайн</span>';
         }
         renderFilteredTables();
+        if (activeLogTab === 'system') loadSystemStatus();
       } catch (_) {}
     }
 

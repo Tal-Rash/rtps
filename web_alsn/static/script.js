@@ -483,6 +483,13 @@ async function loadState() {
     appState.warehouse.forEach((row) => recalcWarehouseNextDate(row));
     recalcWarehouseLocations();
     normalizeWarehouseFilters();
+    try {
+      const respJson = await res.json();
+      if (respJson && respJson._state_version !== undefined) {
+        appState._state_version = respJson._state_version;
+      }
+    } catch {}
+
     savedState = cloneState(appState);
     canceledState = null;
     render();
@@ -1504,7 +1511,7 @@ function markDirty(dirty) {
 }
 
 /* Сохранение состояния с поддержкой gzip-сжатия и подробной индикацией */
-async function saveState() {
+async function saveState(forceSave = false) {
   if (!CAN_EDIT) return;
   const btn = document.getElementById("saveBtn");
   if (btn) {
@@ -1546,7 +1553,12 @@ async function saveState() {
       }
     });
 
-    const jsonPayload = JSON.stringify(appState);
+    const payloadToSend = {
+      ...appState,
+      _expected_version: appState._state_version,
+      _force_save: !!forceSave
+    };
+    const jsonPayload = JSON.stringify(payloadToSend);
     let bodyToSend = jsonPayload;
     const headers = { "Content-Type": "application/json; charset=utf-8" };
 
@@ -1572,6 +1584,25 @@ async function saveState() {
 
     const tFetch = performance.now();
     const netElapsed = ((tFetch - tPayload) / 1000).toFixed(1);
+
+    if (res.status === 409) {
+      let conflictData = {};
+      try { conflictData = await res.json(); } catch {}
+      const who = conflictData.updated_by || "другой пользователь";
+      const when = conflictData.updated_at ? ` (${conflictData.updated_at})` : "";
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Сохранить";
+      }
+      const overwrite = confirm(
+        `Внимание! Данные АЛСН были изменены пользователем ${who}${when} пока вы редактировали таблицу.\n\n` +
+        `Нажмите «ОК», чтобы перезаписать его изменения своими, или «Отмена», чтобы обновить страницу и посмотреть актуальные данные.`
+      );
+      if (overwrite) {
+        return await saveState(true);
+      }
+      return false;
+    }
 
     if (!res.ok) {
       let errMsg = `Ошибка сохранения (HTTP ${res.status})`;
@@ -1599,6 +1630,13 @@ async function saveState() {
       }
       throw new Error(errMsg);
     }
+
+    try {
+      const respJson = await res.json();
+      if (respJson && respJson._state_version !== undefined) {
+        appState._state_version = respJson._state_version;
+      }
+    } catch {}
 
     savedState = cloneState(appState);
     canceledState = null;

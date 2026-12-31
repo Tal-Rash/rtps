@@ -1733,4 +1733,182 @@ document.addEventListener('focusout', function(e) {
   });
 })();
 
+// ─── Модальное окно «Итоги месяца» ────────────────────────────────────────────
+function _parseTabelNum(raw) {
+  const s = String(raw || "").trim().replace(",", ".");
+  if (!s) return null;
+  const v = parseFloat(s);
+  return Number.isFinite(v) ? v : null;
+}
+
+function _fmtTabelNum(val) {
+  if (!Number.isFinite(val)) return "0";
+  if (Math.abs(val - Math.round(val)) < 1e-6) return String(Math.round(val));
+  return val.toFixed(2).replace(/\.?0+$/, "").replace(".", ",");
+}
+
+function openMonthSummaryModal() {
+  const modal = document.getElementById("monthSummaryModal");
+  const titleEl = document.getElementById("monthSummaryTitle");
+  const subEl = document.getElementById("monthSummarySub");
+  const bodyEl = document.getElementById("monthSummaryBody");
+  if (!modal || !bodyEl || !appState) return;
+
+  const year = parseInt(appState.year, 10);
+  const month = parseInt(appState.month, 10);
+  const days = daysInMonth(year, month);
+  const monthNames = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+  const mName = monthNames[month] || String(month);
+
+  // Читаем норму рабочих часов из таблицы норм месяца
+  const normRow = (appState.ts_norms_data && appState.ts_norms_data[month - 1]) ? appState.ts_norms_data[month - 1] : null;
+  const norm40 = normRow ? _parseTabelNum(normRow[4]) : null;
+  const norm36 = normRow ? _parseTabelNum(normRow[5]) : null;
+  const workDays = normRow && normRow[2] ? String(normRow[2]).trim() : "";
+
+  if (titleEl) titleEl.textContent = `Итоги месяца — ${mName} ${year}`;
+  if (subEl) {
+    const parts = [];
+    if (workDays) parts.push(`Раб. дней: ${workDays}`);
+    if (norm40 !== null) parts.push(`Норма 40-ч: ${_fmtTabelNum(norm40)} ч`);
+    if (norm36 !== null) parts.push(`Норма 36-ч: ${_fmtTabelNum(norm36)} ч`);
+    subEl.textContent = parts.length ? parts.join(" · ") : "Нормы часов для месяца не заданы";
+  }
+
+  let totShifts = 0, totHours = 0, totMilk = 0, totVac = 0, totSick = 0, totTrip = 0, totUnpaid = 0;
+  let rowNo = 1;
+  const rowsHtml = [];
+
+  (appState.employees || []).forEach((emp, rIndex) => {
+    const tabNum = emp.tab_num || `empty_${rIndex}`;
+
+    // Пропускаем сотрудников, исключённых до начала месяца или принятых после окончания месяца
+    if (emp.exclude_date) {
+      const p = emp.exclude_date.split("-");
+      if (p.length === 3) {
+        const exY = parseInt(p[0], 10), exM = parseInt(p[1], 10);
+        if (year > exY || (year === exY && month > exM)) return;
+      }
+    }
+    if (emp.hire_date) {
+      const p = emp.hire_date.split("-");
+      if (p.length === 3) {
+        const hY = parseInt(p[0], 10), hM = parseInt(p[1], 10);
+        if (year < hY || (year === hY && month < hM)) return;
+      }
+    }
+
+    const rowData = (appState.timesheet && appState.timesheet[tabNum]) || {};
+    let shifts = 0, hours = 0, milk = 0, vac = 0, sick = 0, trip = 0, unpaid = 0;
+
+    for (let d = 1; d <= days; d++) {
+      const raw = String(rowData[d] || "").trim().toUpperCase();
+      if (!raw) continue;
+      const m = raw.match(/^(\d+(?:[.,]\d+)?)\s*([МM])?$/);
+      if (m) {
+        const hrs = parseFloat(m[1].replace(",", "."));
+        if (hrs > 0) {
+          shifts += 1;
+          hours += hrs;
+        }
+        if (m[2]) milk += 1;
+      } else if (raw === "О" || raw === "ОВ" || raw === "ОТ") {
+        vac += 1;
+      } else if (raw === "Б" || raw === "БН") {
+        sick += 1;
+      } else if (raw === "К" || raw === "У") {
+        trip += 1;
+      } else if (raw === "ДО" || raw === "А") {
+        unpaid += 1;
+      }
+    }
+
+    totShifts += shifts;
+    totHours += hours;
+    totMilk += milk;
+    totVac += vac;
+    totSick += sick;
+    totTrip += trip;
+    totUnpaid += unpaid;
+
+    let deltaHtml = "—";
+    if (norm40 !== null) {
+      const diff = hours - norm40;
+      const sign = diff > 0 ? "+" : "";
+      const color = Math.abs(diff) < 1e-6 ? "#15803d" : (diff > 0 ? "#1d4ed8" : "#b45309");
+      deltaHtml = `<span style="font-weight:700; color:${color};">${sign}${_fmtTabelNum(diff)}</span>`;
+    }
+
+    rowsHtml.push(`
+      <tr>
+        <td style="text-align:center; color:#64748b;">${rowNo++}</td>
+        <td style="font-weight:600; color:#0f172a;">${escapeHtml(emp.name || emp.full_name || "")}</td>
+        <td style="color:#475569; font-size:12px;">${escapeHtml(emp.pos || "")}</td>
+        <td style="text-align:center;">${shifts || "—"}</td>
+        <td style="text-align:center; font-weight:700;">${hours ? _fmtTabelNum(hours) : "—"}</td>
+        <td style="text-align:center;">${deltaHtml}</td>
+        <td style="text-align:center; ${milk ? "font-weight:700; color:#0369a1;" : "color:#94a3b8;"}">${milk || "—"}</td>
+        <td style="text-align:center; ${vac ? "font-weight:700; color:#15803d;" : "color:#94a3b8;"}">${vac || "—"}</td>
+        <td style="text-align:center; ${sick ? "font-weight:700; color:#b91c1c;" : "color:#94a3b8;"}">${sick || "—"}</td>
+        <td style="text-align:center; ${trip ? "font-weight:700; color:#6d28d9;" : "color:#94a3b8;"}">${trip || "—"}</td>
+        <td style="text-align:center; ${unpaid ? "font-weight:700; color:#b45309;" : "color:#94a3b8;"}">${unpaid || "—"}</td>
+      </tr>
+    `);
+  });
+
+  bodyEl.innerHTML = `
+    <table style="width:100%; border-collapse:collapse; font-size:13px;">
+      <thead>
+        <tr style="background:#f1f5f9; color:#334155; border-bottom:2px solid #cbd5e1;">
+          <th style="padding:8px 6px; text-align:center; width:36px;">№</th>
+          <th style="padding:8px 10px; text-align:left;">ФИО</th>
+          <th style="padding:8px 10px; text-align:left;">Должность</th>
+          <th style="padding:8px 8px; text-align:center;">Смен</th>
+          <th style="padding:8px 8px; text-align:center;">Часов</th>
+          <th style="padding:8px 8px; text-align:center;" title="Отклонение от нормы 40-ч">Δ 40ч</th>
+          <th style="padding:8px 8px; text-align:center;" title="Смен с отметкой М (молоко)">М</th>
+          <th style="padding:8px 8px; text-align:center;" title="Отпуск (О, ОВ)">О/ОВ</th>
+          <th style="padding:8px 8px; text-align:center;" title="Больничный (Б, БН)">Б/БН</th>
+          <th style="padding:8px 8px; text-align:center;" title="Командировка / учеба (К, У)">К/У</th>
+          <th style="padding:8px 8px; text-align:center;" title="Без сохранения (ДО, А)">ДО</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml.join("") || '<tr><td colspan="11" style="padding:20px; text-align:center; color:#64748b;">Нет сотрудников за выбранный месяц</td></tr>'}
+      </tbody>
+      <tfoot>
+        <tr style="background:#eff6ff; font-weight:700; border-top:2px solid #93c5fd; color:#0f172a;">
+          <td colspan="3" style="padding:9px 10px; text-align:right;">Итого по участку:</td>
+          <td style="padding:9px 8px; text-align:center;">${totShifts}</td>
+          <td style="padding:9px 8px; text-align:center;">${_fmtTabelNum(totHours)}</td>
+          <td style="padding:9px 8px; text-align:center;">—</td>
+          <td style="padding:9px 8px; text-align:center; color:#0369a1;">${totMilk}</td>
+          <td style="padding:9px 8px; text-align:center; color:#15803d;">${totVac}</td>
+          <td style="padding:9px 8px; text-align:center; color:#b91c1c;">${totSick}</td>
+          <td style="padding:9px 8px; text-align:center; color:#6d28d9;">${totTrip}</td>
+          <td style="padding:9px 8px; text-align:center; color:#b45309;">${totUnpaid}</td>
+        </tr>
+      </tfoot>
+    </table>
+  `;
+
+  modal.style.display = "block";
+  if (typeof window.applyCustomLabels === "function") {
+    setTimeout(window.applyCustomLabels, 0);
+  }
+}
+
+function closeMonthSummaryModal() {
+  const modal = document.getElementById("monthSummaryModal");
+  if (modal) modal.style.display = "none";
+}
+
+document.addEventListener("keydown", function (ev) {
+  if (ev.key === "Escape") {
+    const m = document.getElementById("monthSummaryModal");
+    if (m && m.style.display !== "none") closeMonthSummaryModal();
+  }
+});
+
+
 

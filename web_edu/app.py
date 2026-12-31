@@ -177,6 +177,11 @@ async def api_state(request: Request):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
     state = await asyncio.to_thread(load_edu_state)
+    try:
+        from rtps_common import get_module_version
+        state["_state_version"] = get_module_version("edu")["version"]
+    except Exception:
+        pass
     return JSONResponse(state)
 
 
@@ -252,6 +257,30 @@ async def api_save_state(request: Request, data: dict):
     if not session or not session["can_edit"]:
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
+    # Проверка оптимистичной блокировки (защита от перезаписи чужих правок)
+    ver_info = None
+    try:
+        from rtps_common import check_and_bump_module_version, session_user_name
+        ok_ver, ver_info = check_and_bump_module_version(
+            "edu",
+            data.get("_expected_version"),
+            force=bool(data.get("_force_save")),
+            user_name=session_user_name(session),
+        )
+        if not ok_ver:
+            return JSONResponse(
+                {
+                    "conflict": True,
+                    "error": "Данные обучения были изменены другим пользователем",
+                    "updated_by": ver_info.get("updated_by", ""),
+                    "updated_at": ver_info.get("updated_at", ""),
+                    "server_version": ver_info.get("version", 0),
+                },
+                status_code=409,
+            )
+    except Exception:
+        pass
+
     trainings = data.get("trainings")
     order = data.get("order")
     await asyncio.to_thread(save_edu_state, trainings, order)
@@ -260,7 +289,10 @@ async def api_save_state(request: Request, data: dict):
         log_save_event(session_user_name(session), "Обучение", "Сохранение записей обучения")
     except Exception:
         pass
-    return {"status": "ok"}
+    resp = {"status": "ok"}
+    if ver_info:
+        resp["_state_version"] = ver_info.get("version", 0)
+    return resp
 
 
 @app.post("/api/settings/columns")

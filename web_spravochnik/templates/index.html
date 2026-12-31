@@ -1023,13 +1023,34 @@ function dragEndRow(){
   draggedRowIndex = -1;
   draggedTable = '';
 }
-async function saveAll(){
+async function saveAll(forceSave = false){
   if (!CAN_EDIT) return;
   syncRtpsEmployeesFromRito();
-  if (!hasUnsavedChanges()) return;
+  if (!forceSave && !hasUnsavedChanges()) return;
   state.year = Number(document.getElementById('year').value);
-  const res = await fetch(`${API}/api/save`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(state)});
+  const payload = { ...state, _expected_version: state._state_version, _force_save: !!forceSave };
+  const res = await fetch(`${API}/api/save`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  if (res.status === 409) {
+    let conflictData = {};
+    try { conflictData = await res.json(); } catch {}
+    const who = conflictData.updated_by || 'другой пользователь';
+    const when = conflictData.updated_at ? ` (${conflictData.updated_at})` : '';
+    const overwrite = confirm(
+      `Внимание! Справочник был изменён пользователем ${who}${when} пока вы редактировали данные.\n\n` +
+      `Нажмите «ОК», чтобы перезаписать его изменения своими, или «Отмена», чтобы обновить страницу.`
+    );
+    if (overwrite) {
+      return await saveAll(true);
+    }
+    return;
+  }
   if(!res.ok){ alert('Ошибка сохранения'); return; }
+  try {
+    const respData = await res.json();
+    if (respData && respData._state_version !== undefined) {
+      state._state_version = respData._state_version;
+    }
+  } catch {}
   savedState = cloneState(state);
   canceledState = null;
   updateHistoryButtons();

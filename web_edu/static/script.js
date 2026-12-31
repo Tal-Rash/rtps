@@ -1138,7 +1138,7 @@ document.addEventListener("copy", (e) => {
   }
 });
 
-async function forceSave() {
+async function forceSave(overrideConflict = false) {
   if (!CAN_EDIT) return false;
 
   // Если фокус находится в ячейке, применяем текущее введенное значение
@@ -1174,14 +1174,46 @@ async function forceSave() {
 
   try {
     const order = (appState.employees || []).map((e) => e.tab_num);
-    await requestJson(`${APP_PREFIX}/api/save_state`, {
+    const res = await fetch(`${APP_PREFIX}/api/save_state`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         trainings: appState.trainings || {},
-        order
+        order,
+        _expected_version: appState._state_version,
+        _force_save: !!overrideConflict
       })
     });
+    if (res.status === 409) {
+      let conflictData = {};
+      try { conflictData = await res.json(); } catch {}
+      const who = conflictData.updated_by || "другой пользователь";
+      const when = conflictData.updated_at ? ` (${conflictData.updated_at})` : "";
+      if (btn) btn.disabled = false;
+      updateDirtyState();
+      const overwrite = confirm(
+        `Внимание! Данные обучения были изменены пользователем ${who}${when} пока вы редактировали таблицу.\n\n` +
+        `Нажмите «ОК», чтобы перезаписать его изменения своими, или «Отмена», чтобы обновить страницу.`
+      );
+      if (overwrite) {
+        return await forceSave(true);
+      }
+      return false;
+    }
+    if (!res.ok) {
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson.error) errMsg = errJson.error;
+      } catch {}
+      throw new Error(errMsg);
+    }
+    try {
+      const respJson = await res.json();
+      if (respJson && respJson._state_version !== undefined) {
+        appState._state_version = respJson._state_version;
+      }
+    } catch {}
 
     savedSnapshot = getEduSnapshot();
     updateDirtyState(false);

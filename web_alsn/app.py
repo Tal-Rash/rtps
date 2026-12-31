@@ -161,6 +161,11 @@ async def api_state(request: Request):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
     state = await asyncio.to_thread(load_state_from_db)
+    try:
+        from rtps_common import get_module_version
+        state["_state_version"] = get_module_version("alsn")["version"]
+    except Exception:
+        pass
     return state
 
 
@@ -187,6 +192,30 @@ async def api_save_state(request: Request):
     except Exception as exc:
         return JSONResponse({"error": f"Некорректный JSON в теле запроса: {exc}"}, status_code=400)
 
+    # Проверка оптимистичной блокировки (защита от перезаписи чужих правок)
+    ver_info = None
+    try:
+        from rtps_common import check_and_bump_module_version, session_user_name
+        ok_ver, ver_info = check_and_bump_module_version(
+            "alsn",
+            payload.get("_expected_version"),
+            force=bool(payload.get("_force_save")),
+            user_name=session_user_name(session),
+        )
+        if not ok_ver:
+            return JSONResponse(
+                {
+                    "conflict": True,
+                    "error": "Данные АЛСН были изменены другим пользователем",
+                    "updated_by": ver_info.get("updated_by", ""),
+                    "updated_at": ver_info.get("updated_at", ""),
+                    "server_version": ver_info.get("version", 0),
+                },
+                status_code=409,
+            )
+    except Exception:
+        pass
+
     locomotives = normalize_locomotives(payload.get("locomotives"))
     warehouse = normalize_warehouse_rows(payload.get("warehouse"))
 
@@ -199,7 +228,10 @@ async def api_save_state(request: Request):
         pass
     elapsed = time.perf_counter() - t0
     print(f"[SAVE_ALSN] Успешно сохранено за {elapsed:.3f}с")
-    return {"ok": True}
+    resp = {"ok": True}
+    if ver_info:
+        resp["_state_version"] = ver_info.get("version", 0)
+    return resp
 
 
 if __name__ == "__main__":

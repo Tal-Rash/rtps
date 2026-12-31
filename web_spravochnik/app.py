@@ -210,6 +210,11 @@ async def api_get_state(request: Request, year: int = None):
 
     target_year = year if year is not None else dt.date.today().year
     state = await asyncio.to_thread(load_state, target_year)
+    try:
+        from rtps_common import get_module_version
+        state["_state_version"] = get_module_version(f"spravochnik:{target_year}")["version"]
+    except Exception:
+        pass
     return JSONResponse(state)
 
 
@@ -235,9 +240,9 @@ async def api_post_save(request: Request):
 
     try:
         payload = await request.json()
+        year = int(payload.get("year") or dt.date.today().year)
         # Обычный редактор не может добавлять/удалять/импортировать сотрудников — проверяем состав строк
         if not session.get("is_admin"):
-            year = int(payload.get("year") or dt.date.today().year)
             current = await asyncio.to_thread(load_state, year)
             for key, tab_col in (("employees", 3), ("employees_rito", 6)):
                 if key in payload:
@@ -248,13 +253,40 @@ async def api_post_save(request: Request):
                             {"ok": False, "error": "Добавление, удаление и импорт сотрудников доступны только администратору"},
                             status_code=403,
                         )
+        # Проверка оптимистичной блокировки (защита от перезаписи чужих правок)
+        ver_info = None
+        try:
+            from rtps_common import check_and_bump_module_version, session_user_name
+            ok_ver, ver_info = check_and_bump_module_version(
+                f"spravochnik:{year}",
+                payload.get("_expected_version"),
+                force=bool(payload.get("_force_save")),
+                user_name=session_user_name(session),
+            )
+            if not ok_ver:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "conflict": True,
+                        "error": "Данные справочника были изменены другим пользователем",
+                        "updated_by": ver_info.get("updated_by", ""),
+                        "updated_at": ver_info.get("updated_at", ""),
+                        "server_version": ver_info.get("version", 0),
+                    },
+                    status_code=409,
+                )
+        except Exception:
+            pass
         await asyncio.to_thread(save_state, payload)
         try:
             from rtps_common import log_save_event, session_user_name
             log_save_event(session_user_name(session), "Справочник", f"Год {payload.get('year', '')}".strip())
         except Exception:
             pass
-        return JSONResponse({"ok": True})
+        resp = {"ok": True}
+        if ver_info:
+            resp["_state_version"] = ver_info.get("version", 0)
+        return JSONResponse(resp)
     except Exception as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 

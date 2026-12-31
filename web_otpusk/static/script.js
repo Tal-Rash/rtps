@@ -459,11 +459,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Текущая версия состояния графика отпусков для защиты от перезаписи чужих правок
+    let currentStateVersion = null;
+
     // Load Data (holidays & vacations for selected year)
     function loadYearData(year) {
         Promise.all([
             fetch(`${APP_PREFIX}/api/holidays?year=${year}`).then(res => res.json()),
-            fetch(`${APP_PREFIX}/api/vacations?year=${year}`).then(res => res.json())
+            fetch(`${APP_PREFIX}/api/vacations?year=${year}`).then(async res => {
+                const vHdr = res.headers.get('X-State-Version');
+                currentStateVersion = vHdr !== null ? vHdr : null;
+                return res.json();
+            })
         ]).then(([holidays, vacations]) => {
             holidaysData = holidays;
             updateDaysInMonths();
@@ -2338,7 +2345,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Save functionality
-    async function saveScheduleData() {
+    async function saveScheduleData(forceSave = false) {
         saveBtn.textContent = 'Сохранение...';
         
         const rows = document.querySelectorAll('#tableBody tr[data-emp-id]:not([data-is-subrow="true"])');
@@ -2393,12 +2400,36 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
+        const saveHeaders = { 'Content-Type': 'application/json' };
+        if (currentStateVersion !== null && currentStateVersion !== undefined) {
+            saveHeaders['X-Expected-Version'] = String(currentStateVersion);
+        }
+        if (forceSave) {
+            saveHeaders['X-Force-Save'] = '1';
+        }
         const res = await fetch(`${APP_PREFIX}/api/vacations?year=${currentYear}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: saveHeaders,
             body: JSON.stringify(allData)
         });
+        if (res.status === 409) {
+            let conflictData = {};
+            try { conflictData = await res.json(); } catch {}
+            const who = conflictData.updated_by || 'другой пользователь';
+            const when = conflictData.updated_at ? ` (${conflictData.updated_at})` : '';
+            saveBtn.textContent = 'Сохранить';
+            const overwrite = confirm(
+                `Внимание! График отпусков за ${currentYear} г. был изменён пользователем ${who}${when} пока вы редактировали таблицу.\n\n` +
+                `Нажмите «ОК», чтобы перезаписать его изменения своими, или «Отмена», чтобы обновить страницу.`
+            );
+            if (overwrite) {
+                return await saveScheduleData(true);
+            }
+            return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const newVerHdr = res.headers.get('X-State-Version');
+        if (newVerHdr !== null) currentStateVersion = newVerHdr;
         saveBtn.textContent = 'Сохранено!';
         undoStack = [];
         redoStack = [];

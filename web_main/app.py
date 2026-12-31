@@ -26,6 +26,7 @@ if str(ROOT.parent) not in sys.path:
 from rtps_common import connect_sqlite, resolve_user_access, module_has_access, module_role
 from overdue import get_overdue_summary
 from locomotive_card import list_active_locomotives, get_locomotive_card
+from employee_card import get_employee_card
 
 DATA_DIR = ROOT / "data"
 SHARED_DATA_DIR = ROOT.parent / "data"
@@ -570,6 +571,20 @@ async def api_locomotive_card(request: Request, number: str = ""):
     )
 
 
+@app.get("/api/employee-card")
+async def api_employee_card(request: Request, tab: str = ""):
+    """Возвращает сводную карточку сотрудника (обезличенную — ПДн расшифровываются на клиенте)."""
+    session = get_current_session(request)
+    if not session:
+        return Response(content='{"error":"Unauthorized"}', status_code=401, media_type="application/json")
+    data = get_employee_card(tab.strip(), COMMON_DB_FILE)
+    return Response(
+        content=json.dumps(data, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def _get_recent_save_logs(limit: int = 150) -> list[dict]:
     """Возвращает последние записи аудита сохранений по всем модулям."""
     saves: list[dict] = []
@@ -630,6 +645,137 @@ async def api_backup_db(request: Request):
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",
         },
+    )
+
+
+def _fmt_bytes(num_bytes: int) -> str:
+    """Форматирует размер файла в читаемый вид (Б / КБ / МБ)."""
+    size = float(max(0, int(num_bytes or 0)))
+    if size < 1024:
+        return f"{int(size)} Б"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} КБ"
+    return f"{size / (1024 * 1024):.2f} МБ"
+
+
+def _fmt_mtime_msk(path: Path) -> str:
+    """Возвращает дату и время изменения файла в часовом поясе МСК."""
+    try:
+        ts = path.stat().st_mtime
+        return dt.datetime.fromtimestamp(ts, tz=MSK_TZ).strftime("%d.%m.%Y %H:%M")
+    except Exception:
+        return "—"
+
+
+def _get_system_status() -> dict:
+    """Собирает диагностическую сводку: размеры БД, последний бэкап и доступность сервисов модулей."""
+    import concurrent.futures
+    import socket
+
+    # 1. Базы данных
+    databases = []
+    for label, db_path in (("Основная БД (common_database.db)", COMMON_DB_FILE), ("БД пользователей и логов (web_users.db)", DB_FILE)):
+        if db_path.exists():
+            st = db_path.stat()
+            databases.append({
+                "label": label,
+                "name": db_path.name,
+                "exists": True,
+                "size_bytes": st.st_size,
+                "size_str": _fmt_bytes(st.st_size),
+                "updated_at": _fmt_mtime_msk(db_path),
+            })
+        else:
+            databases.append({
+                "label": label,
+                "name": db_path.name,
+                "exists": False,
+                "size_bytes": 0,
+                "size_str": "—",
+                "updated_at": "Не найден",
+            })
+
+    # 2. Резервные копии в папке backups/
+    backups_dir = ROOT.parent / "backups"
+    backup_info = {
+        "dir": str(backups_dir),
+        "count": 0,
+        "latest_name": "",
+        "latest_size": "",
+        "latest_date": "",
+        "exists": False,
+    }
+    if backups_dir.exists() and backups_dir.is_dir():
+        zips = sorted(
+            [p for p in backups_dir.iterdir() if p.is_file() and p.suffix.lower() in (".zip", ".db", ".gz")],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        backup_info["count"] = len(zips)
+        if zips:
+            latest = zips[0]
+            backup_info["exists"] = True
+            backup_info["latest_name"] = latest.name
+            backup_info["latest_size"] = _fmt_bytes(latest.stat().st_size)
+            backup_info["latest_date"] = _fmt_mtime_msk(latest)
+
+    # 3. Доступность модулей комплекса по портам из deploy/modules.json
+    modules_cfg_path = ROOT.parent / "deploy" / "modules.json"
+    mod_defs = []
+    if modules_cfg_path.exists():
+        try:
+            raw_cfg = json.loads(modules_cfg_path.read_text(encoding="utf-8"))
+            for key, item in raw_cfg.items():
+                mod_defs.append({
+                    "key": key,
+                    "title": str(item.get("title") or key).replace("RTPS ", "").replace(" web app", ""),
+                    "service": str(item.get("service") or ""),
+                    "port": int(item.get("port") or 0),
+                    "path": str((item.get("route") or {}).get("path") or "/"),
+                })
+        except Exception:
+            pass
+
+    def _probe(mod: dict) -> dict:
+        port = mod["port"]
+        if not port:
+            return {**mod, "online": False, "latency_ms": None}
+        t0 = time.perf_counter()
+        ok = False
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.35):
+                ok = True
+        except OSError:
+            ok = False
+        ms = int(round((time.perf_counter() - t0) * 1000))
+        return {**mod, "online": ok, "latency_ms": ms if ok else None}
+
+    services = []
+    if mod_defs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(mod_defs))) as pool:
+            services = list(pool.map(_probe, mod_defs))
+
+    return {
+        "checked_at": msk_now().strftime("%d.%m.%Y %H:%M:%S"),
+        "databases": databases,
+        "backup": backup_info,
+        "services": services,
+        "online_services": sum(1 for s in services if s.get("online")),
+        "total_services": len(services),
+    }
+
+
+@app.get("/api/system-status")
+async def api_system_status(request: Request):
+    """Возвращает статус БД, бэкапов и доступности всех веб-модулей (только для администратора)."""
+    session = get_current_session(request)
+    if not session or (session["role"] != "admin" and "admin" not in session["modules"]):
+        return Response(content='{"error":"Forbidden"}', status_code=403, media_type="application/json")
+    data = _get_system_status()
+    return Response(
+        content=json.dumps(data, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
     )
 
 

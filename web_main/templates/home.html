@@ -1149,6 +1149,29 @@
     </div>
   </div>
 
+  <!-- Модальное окно «Карточка сотрудника» -->
+  <div id="empCardModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) closeEmpCardModal()">
+    <div class="modal-card loco-modal-card" role="dialog" aria-modal="true" aria-labelledby="empCardTitle">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <h2 id="empCardTitle" style="margin:0; font-size:20px; font-weight:700;">Карточка сотрудника</h2>
+        </div>
+        <button class="modal-close-btn" type="button" onclick="closeEmpCardModal()" aria-label="Закрыть">&times;</button>
+      </div>
+      <div class="loco-toolbar">
+        <select id="empCardSelect" class="loco-select" onchange="loadEmpCard(this.value)"></select>
+        <div id="empCardChips" class="loco-chips"></div>
+      </div>
+      <div id="empCardBody" class="loco-sections">
+        <div style="text-align:center; padding:30px; color:#64748b;">Загрузка данных...</div>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:12px; color:#64748b;">Сводка из модулей: Справочник, Табель учета, График отпусков, Обучение</span>
+        <button class="btn-primary" type="button" onclick="closeEmpCardModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Модальное окно контроля просрочек и приближающихся сроков -->
   <div id="overdueModal" class="modal-backdrop" style="display:none;" onclick="handleModalBackdropClick(event)">
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="overdueModalTitle">
@@ -1206,7 +1229,8 @@
         <div style="font-size:12px; color:var(--muted);">
           Данные актуальны на: <span id="overdueAsOf"></span>
         </div>
-        <div style="display:flex; gap:10px;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="copyOverdueBtn" class="btn-secondary" type="button" onclick="copyOverdueList()" title="Скопировать текст текущей вкладки (или всей сводки) в буфер обмена">Скопировать список</button>
           <button class="btn-secondary" type="button" onclick="refreshOverdueData()">Обновить данные</button>
           <button class="btn-primary" type="button" onclick="closeOverdueModal()">Закрыть</button>
         </div>
@@ -1911,9 +1935,10 @@
       const rowsHtml = items.map(item => {
         const n = item.emp_num || 0;
         const realName = (n && (pdnMap[`Работник №${n}`] || pdnMap[`СотрудникПолн №${n}`])) || pdnMap[item.emp_name] || item.emp_name;
+        const empKey = item.tab_num || (n ? `ID_${String(n).padStart(3, '0')}` : '');
         return `
           <tr>
-            <td style="font-weight:700; color:#0f172a;">${esc(realName)}</td>
+            <td>${empKey ? `<button type="button" class="loco-clickable-name" onclick="openEmpCardFromOverdue('${esc(empKey)}')" title="Открыть карточку сотрудника">${esc(realName)}</button>` : `<span style="font-weight:700; color:#0f172a;">${esc(realName)}</span>`}</td>
             <td style="color:#334155;">${esc(item.training_type)}</td>
             <td style="color:#475569;">${esc(item.last_date_str)}</td>
             <td style="${isUpcoming ? 'color:#b45309; font-weight:600;' : 'color:#b91c1c; font-weight:600;'}">${esc(item.limit_date_str)}</td>
@@ -2725,6 +2750,7 @@
               ${e.realPos ? `<span class="quick-search-sub">${esc(e.realPos)}</span>` : ''}
             </div>
             <div class="quick-search-links">
+              <button type="button" class="qs-pill qs-pill-primary" onclick="clearQuickSearch(); openEmpCardModal('${esc(e.id)}')">Карточка</button>
               <a class="qs-pill" href="/tabel">Табель</a>
               <a class="qs-pill" href="/otpusk">Отпуска</a>
               <a class="qs-pill" href="/edu">Обучение</a>
@@ -2760,10 +2786,268 @@
       if (ev.key === 'Escape') {
         const lm = document.getElementById('locoCardModal');
         if (lm && lm.style.display !== 'none') closeLocoCardModal();
+        const em = document.getElementById('empCardModal');
+        if (em && em.style.display !== 'none') closeEmpCardModal();
         const box = document.getElementById('quickSearchResults');
         if (box && box.style.display !== 'none') box.style.display = 'none';
       }
     });
+
+    // Копирование текста просрочек/внимания в буфер обмена для пересылки в почту или мессенджер
+    function formatOverdueCategoryText(cat, isUpcoming, pdnMap) {
+      const items = (isUpcoming ? cat.upcoming_items : cat.items) || [];
+      if (!items.length) return '';
+      const lines = [`${cat.title} (${items.length}):`];
+      items.forEach((item, idx) => {
+        const diffText = isUpcoming ? `осталось ${item.days_remaining} дн.` : `просрочено ${item.days_overdue} дн.`;
+        if (cat.id === 'kp') {
+          lines.push(`  ${idx + 1}. ${item.full_title} — срок до ${item.limit_date_str} (${diffText})`);
+        } else if (cat.id === 'repairs') {
+          lines.push(`  ${idx + 1}. ${item.full_title} [${item.repair_code}] — план ${item.limit_date_str} (${diffText})`);
+        } else if (cat.id === 'alsn') {
+          lines.push(`  ${idx + 1}. ${item.full_title} (${item.location || 'Депо'}) — срок ${item.limit_date_str} (${diffText})`);
+        } else if (cat.id === 'edu') {
+          const n = item.emp_num || 0;
+          const realName = (n && (pdnMap[`Работник №${n}`] || pdnMap[`СотрудникПолн №${n}`])) || pdnMap[item.emp_name] || item.emp_name;
+          lines.push(`  ${idx + 1}. ${realName} — ${item.training_type}, срок ${item.limit_date_str} (${diffText})`);
+        } else {
+          lines.push(`  ${idx + 1}. ${item.full_title} (${item.location || 'Участок РТПС'}) — срок ${item.limit_date_str} (${diffText})`);
+        }
+      });
+      return lines.join('\n');
+    }
+
+    async function copyOverdueList() {
+      if (!overdueData || !Array.isArray(overdueData.categories)) return;
+      const isUpcoming = activeMode === 'upcoming';
+      const pdnMap = typeof loadLocalPdnMap === 'function' ? loadLocalPdnMap() : {};
+      const modeTitle = isUpcoming ? 'Внимание (сроки в текущем/следующем месяце)' : 'Просрочки РТПС';
+      const asOf = overdueData.today_str ? ` на ${overdueData.today_str}` : '';
+
+      const activeCat = overdueData.categories.find(c => c.id === activeCategory);
+      const activeItems = activeCat ? ((isUpcoming ? activeCat.upcoming_items : activeCat.items) || []) : [];
+      const blocks = [];
+
+      if (activeCat && activeItems.length > 0) {
+        blocks.push(formatOverdueCategoryText(activeCat, isUpcoming, pdnMap));
+      } else {
+        overdueData.categories.forEach(c => {
+          const txt = formatOverdueCategoryText(c, isUpcoming, pdnMap);
+          if (txt) blocks.push(txt);
+        });
+      }
+
+      const fullText = blocks.length
+        ? `${modeTitle}${asOf}\n\n${blocks.join('\n\n')}`
+        : `${modeTitle}${asOf}\nПозиций не обнаружено.`;
+
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(fullText);
+          copied = true;
+        }
+      } catch (_) {}
+      if (!copied) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = fullText;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand('copy');
+          ta.remove();
+        } catch (_) {}
+      }
+
+      const btn = document.getElementById('copyOverdueBtn');
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = copied ? '✓ Скопировано' : 'Не удалось скопировать';
+        setTimeout(() => { btn.textContent = orig; }, 1800);
+      }
+    }
+
+    // Логика модального окна «Карточка сотрудника»
+    function openEmpCardFromOverdue(tabKey) {
+      closeOverdueModal();
+      openEmpCardModal(tabKey);
+    }
+
+    async function openEmpCardModal(initialTab = '') {
+      const modal = document.getElementById('empCardModal');
+      const select = document.getElementById('empCardSelect');
+      const body = document.getElementById('empCardBody');
+      if (!modal || !select || !body) return;
+      modal.style.display = 'flex';
+      body.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Загрузка данных...</div>';
+
+      if (!quickSearchIndex) {
+        await ensureQuickSearchIndex();
+      }
+      const pdnMap = loadLocalPdnMap();
+      const rawEmps = (quickSearchIndex && quickSearchIndex.employees) ? quickSearchIndex.employees : [];
+      const emps = rawEmps.map(emp => ({ ...emp, ...resolveEmployeePdn(emp, pdnMap) }));
+
+      select.innerHTML = emps.length
+        ? emps.map(e => `<option value="${esc(e.id)}">${esc(e.realName)}${e.realPos ? ' — ' + esc(e.realPos) : ''}</option>`).join('')
+        : '<option value="">Сотрудники не найдены</option>';
+
+      const target = initialTab || (emps[0] ? emps[0].id : '');
+      if (target) {
+        const found = emps.find(e => e.id === target || e.tab_num === target);
+        if (found) select.value = found.id;
+        await loadEmpCard(found ? found.id : target);
+      } else {
+        body.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Список сотрудников пуст.</div>';
+      }
+    }
+
+    function closeEmpCardModal() {
+      const modal = document.getElementById('empCardModal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    async function loadEmpCard(tabKey) {
+      const body = document.getElementById('empCardBody');
+      const chips = document.getElementById('empCardChips');
+      const title = document.getElementById('empCardTitle');
+      if (!body) return;
+      body.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Загрузка данных...</div>';
+      if (chips) chips.innerHTML = '';
+      try {
+        const res = await fetch('/api/employee-card?tab=' + encodeURIComponent(tabKey || ''), { cache: 'no-store' });
+        if (!res.ok) throw new Error('Ошибка загрузки карточки сотрудника');
+        const data = await res.json();
+        renderEmpCard(data, title, chips, body);
+      } catch (err) {
+        body.innerHTML = `<div style="color:#b91c1c; padding:24px; text-align:center;">${esc(err.message)}</div>`;
+      }
+    }
+
+    function renderEmpCard(data, titleEl, chipsEl, bodyEl) {
+      const p = data.passport || {};
+      const pdnMap = loadLocalPdnMap();
+      const resolved = resolveEmployeePdn(p, pdnMap);
+
+      if (titleEl) titleEl.textContent = resolved.realName || p.name || 'Карточка сотрудника';
+
+      if (chipsEl) {
+        const list = [];
+        if (resolved.realPos) list.push(resolved.realPos);
+        if (resolved.realTab) list.push(`Таб. № ${resolved.realTab}`);
+        if (p.hire_date) list.push(`Приём: ${p.hire_date}`);
+        if (p.vacation_days) list.push(`Отпуск: ${p.vacation_days} дн.`);
+        if (p.milk) list.push('Молоко: компенсация');
+        if (p.milk_issue) list.push('Молоко: выдача');
+        chipsEl.innerHTML = list.map(t => `<span class="loco-chip">${esc(t)}</span>`).join('');
+      }
+
+      // 1. Блок Табеля за месяц
+      const ts = data.timesheet || {};
+      let tsHtml = '<div style="color:#64748b; font-size:13px;">Записей в табеле пока нет.</div>';
+      if (ts.has_data) {
+        const statPills = [
+          `<span class="loco-chip">Смен: <strong>${ts.shifts}</strong></span>`,
+          `<span class="loco-chip">Часов: <strong>${esc(ts.hours_str)}</strong></span>`,
+          `<span class="loco-chip">Молоко (М): <strong>${ts.milk_shifts}</strong></span>`,
+          `<span class="loco-chip">Отпуск (О/ОВ): <strong>${ts.vacation_days} дн.</strong></span>`,
+          `<span class="loco-chip">Больничный (Б): <strong>${ts.sick_days} дн.</strong></span>`,
+          ts.trip_days ? `<span class="loco-chip">Командировка (К): <strong>${ts.trip_days} дн.</strong></span>` : '',
+          ts.unpaid_days ? `<span class="loco-chip">Без сод. (ДО): <strong>${ts.unpaid_days} дн.</strong></span>` : '',
+        ].filter(Boolean).join('');
+        tsHtml = `<div class="loco-chips">${statPills}</div>`;
+      }
+
+      // 2. Блок Отпусков
+      const vac = data.vacations || {};
+      const vacItems = vac.items || [];
+      let vacHtml = '<div style="color:#64748b; font-size:13px;">Периоды отпусков на этот год не заданы.</div>';
+      if (vacItems.length) {
+        const statusLabel = { active: 'Сейчас в отпуске', upcoming: 'Запланирован', past: 'Использован' };
+        const statusCls = { active: 'loco-status-upcoming', upcoming: 'loco-status-ok', past: 'loco-status-none' };
+        vacHtml = `
+          <table class="loco-mini-table">
+            <thead>
+              <tr><th>Начало</th><th>Окончание</th><th>Дней</th><th>Статус</th></tr>
+            </thead>
+            <tbody>
+              ${vacItems.map(v => `
+                <tr>
+                  <td><strong>${esc(v.start_str)}</strong></td>
+                  <td>${esc(v.end_str)}</td>
+                  <td>${esc(v.days)}</td>
+                  <td><span class="loco-status ${statusCls[v.status] || 'loco-status-none'}">${statusLabel[v.status] || ''}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      // 3. Блок Обучения и удостоверений
+      const tr = data.trainings || {};
+      const trItems = tr.items || [];
+      let trHtml = '<div style="color:#64748b; font-size:13px;">Записей об обучении и проверке знаний нет.</div>';
+      if (trItems.length) {
+        trHtml = `
+          <table class="loco-mini-table">
+            <thead>
+              <tr><th>Вид обучения</th><th>Дата сдачи</th><th>Следующая</th><th>Статус</th></tr>
+            </thead>
+            <tbody>
+              ${trItems.map(item => `
+                <tr>
+                  <td><strong>${esc(item.training_type)}</strong>${item.cert_num ? `<div style="font-size:11px; color:#64748b;">Удост. ${esc(item.cert_num)}</div>` : ''}</td>
+                  <td>${esc(item.last_date_str)}</td>
+                  <td>${esc(item.next_date_str)}</td>
+                  <td><span class="loco-status loco-status-${esc(item.status)}">${esc(item.status_text)}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      const trBadge = tr.overdue_count > 0
+        ? `<span class="loco-status loco-status-overdue">Просрочено: ${tr.overdue_count}</span>`
+        : (tr.upcoming_count > 0
+          ? `<span class="loco-status loco-status-upcoming">Скоро срок: ${tr.upcoming_count}</span>`
+          : `<span class="loco-status loco-status-ok">В норме</span>`);
+
+      bodyEl.innerHTML = `
+        <div class="loco-sec">
+          <div class="loco-sec-head">
+            <div class="loco-sec-title">📋 Табель учета · ${esc(ts.month_name || '')} ${esc(ts.year || '')}</div>
+            <div class="loco-sec-actions">
+              <a class="loco-sec-link" href="${esc(ts.url || '/tabel')}">Открыть Табель &rarr;</a>
+            </div>
+          </div>
+          ${tsHtml}
+        </div>
+
+        <div class="loco-sec">
+          <div class="loco-sec-head">
+            <div class="loco-sec-title">🏖️ Отпуска за ${esc(vac.year || '')} г.${vac.total_days ? ` (всего ${vac.total_days} дн.)` : ''}</div>
+            <div class="loco-sec-actions">
+              <a class="loco-sec-link" href="${esc(vac.url || '/otpusk')}">График отпусков &rarr;</a>
+            </div>
+          </div>
+          ${vacHtml}
+        </div>
+
+        <div class="loco-sec">
+          <div class="loco-sec-head">
+            <div class="loco-sec-title">🎓 Обучение и удостоверения ${trBadge}</div>
+            <div class="loco-sec-actions">
+              <a class="loco-sec-link" href="${esc(tr.url || '/edu')}">Открыть Обучение &rarr;</a>
+            </div>
+          </div>
+          ${trHtml}
+        </div>
+      `;
+    }
 
     // Регистрация Service Worker для поддержки установки РТПС как PWA на смартфоне
     if ('serviceWorker' in navigator) {

@@ -206,7 +206,13 @@ async def api_get_vacations(request: Request, year: int = 2026):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
     result = await asyncio.to_thread(load_vacations, year)
-    return JSONResponse(result)
+    headers = {}
+    try:
+        from rtps_common import get_module_version
+        headers["X-State-Version"] = str(get_module_version(f"otpusk:{year}")["version"])
+    except Exception:
+        pass
+    return JSONResponse(result, headers=headers)
 
 
 @app.post("/api/vacations")
@@ -217,6 +223,33 @@ async def api_save_vacations(request: Request, year: int = 2026):
     if not session or not session["can_edit"]:
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
+    # Проверка оптимистичной блокировки через заголовки (сохраняем совместимость с JSON-массивом)
+    ver_info = None
+    try:
+        from rtps_common import check_and_bump_module_version, session_user_name
+        raw_exp = request.headers.get("X-Expected-Version")
+        exp_ver = int(raw_exp) if (raw_exp is not None and raw_exp.strip().isdigit()) else None
+        force_save = request.headers.get("X-Force-Save", "").strip().lower() in ("1", "true", "yes")
+        ok_ver, ver_info = check_and_bump_module_version(
+            f"otpusk:{year}",
+            exp_ver,
+            force=force_save,
+            user_name=session_user_name(session),
+        )
+        if not ok_ver:
+            return JSONResponse(
+                {
+                    "conflict": True,
+                    "error": f"График отпусков за {year} г. был изменён другим пользователем",
+                    "updated_by": ver_info.get("updated_by", ""),
+                    "updated_at": ver_info.get("updated_at", ""),
+                    "server_version": ver_info.get("version", 0),
+                },
+                status_code=409,
+            )
+    except Exception:
+        pass
+
     items = await request.json()
     result = await asyncio.to_thread(save_vacations, year, items)
     try:
@@ -224,7 +257,12 @@ async def api_save_vacations(request: Request, year: int = 2026):
         log_save_event(session_user_name(session), "График отпусков", f"Год {year}")
     except Exception:
         pass
-    return JSONResponse(result)
+    headers = {}
+    if ver_info:
+        headers["X-State-Version"] = str(ver_info.get("version", 0))
+        if isinstance(result, dict):
+            result["_state_version"] = ver_info.get("version", 0)
+    return JSONResponse(result, headers=headers)
 
 
 @app.get("/api/holidays")
