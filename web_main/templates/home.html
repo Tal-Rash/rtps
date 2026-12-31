@@ -1046,7 +1046,7 @@
         <div id="quickSearchResults" class="quick-search-results"></div>
       </div>
       <button id="locoCardBtn" class="loco-bar-btn" type="button" onclick="openLocoCardModal()"
-        title="Сводная карточка локомотива (КП, ремонты, АЛСН)">🚂 Карточка локомотива</button>
+        title="Сводная карточка локомотива (КП, ремонты, АЛСН)">Карточка локомотива</button>
     </div>
 
     <div class="grid">
@@ -1131,7 +1131,6 @@
     <div class="modal-card loco-modal-card" role="dialog" aria-modal="true" aria-labelledby="locoCardTitle">
       <div class="modal-header">
         <div style="display:flex; align-items:center; gap:10px;">
-          <span style="font-size:22px;">🚂</span>
           <h2 id="locoCardTitle" style="margin:0; font-size:20px; font-weight:700;">Карточка локомотива</h2>
         </div>
         <button class="modal-close-btn" type="button" onclick="closeLocoCardModal()" aria-label="Закрыть">&times;</button>
@@ -1312,10 +1311,10 @@
             </ol>
             <div class="help-callout">
               Из окна контроля сроков можно нажать на название тепловоза, чтобы открыть его <strong>Карточку
-                локомотива</strong>, или кнопку справа от строки для перехода в нужный модуль. В шапке главной доступны
-              <strong>🚂 Локомотивы</strong> (единая сводка по КП, ремонтам и АЛСН), <strong>Быстрый поиск</strong>
-              (<span class="help-kbd">Ctrl+K</span> — по номеру локомотива или ФИО сотрудника с учётом локальных ПДн),
-              а для администратора — <span class="help-kbd">Управление доступом</span> и
+                локомотива</strong>, или кнопку справа от строки для перехода в нужный модуль. Над карточками модулей
+              расположены <strong>Быстрый поиск</strong> (<span class="help-kbd">Ctrl+K</span> — по номеру локомотива
+              или ФИО сотрудника с учётом локальных ПДн) и кнопка <strong>Карточка локомотива</strong> (единая сводка
+              по КП, ремонтам и АЛСН), а в шапке для администратора — <span class="help-kbd">Управление доступом</span> и
               <span class="help-kbd">Журнал</span> (пользователи онлайн, входы/визиты и аудит сохранений по всем
               модулям). Сайт можно установить на смартфон как приложение (PWA — через меню браузера «Установить
               приложение» / «На экран Домой»).
