@@ -3114,6 +3114,7 @@
       const body = document.getElementById('empCardBody');
       if (!modal || !select || !body) return;
       modal.style.display = 'flex';
+      document.body.style.overflow = 'hidden';
       body.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Загрузка данных...</div>';
 
       if (!quickSearchIndex) {
@@ -3139,7 +3140,10 @@
 
     function closeEmpCardModal() {
       const modal = document.getElementById('empCardModal');
-      if (modal) modal.style.display = 'none';
+      if (modal) {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
     }
 
     async function loadEmpCard(tabKey) {
@@ -3167,39 +3171,38 @@
       if (titleEl) titleEl.textContent = resolved.realName || p.name || 'Карточка сотрудника';
 
       if (chipsEl) {
-        const list = [];
-        if (resolved.realPos) list.push(resolved.realPos);
-        if (resolved.realTab) list.push(`Таб. № ${resolved.realTab}`);
-        if (p.hire_date) list.push(`Приём: ${p.hire_date}`);
-        if (p.vacation_days) list.push(`Отпуск: ${p.vacation_days} дн.`);
-        if (p.milk) list.push('Молоко: компенсация');
-        if (p.milk_issue) list.push('Молоко: выдача');
-        chipsEl.innerHTML = list.map(t => `<span class="loco-chip">${esc(t)}</span>`).join('');
+        const chips = [];
+        if (resolved.realPos) chips.push(`<strong>${esc(resolved.realPos)}</strong>`);
+        if (resolved.realTab) chips.push(`Таб. № <strong>${esc(resolved.realTab)}</strong>`);
+        if (p.hire_date) chips.push(`Приём: <strong>${esc(p.hire_date)}</strong>`);
+        if (p.vacation_days) chips.push(`Отпуск: <strong>${esc(p.vacation_days)} дн.</strong>`);
+        if (p.milk) chips.push(`Молоко: <strong>компенсация</strong>`);
+        if (p.milk_issue) chips.push(`Молоко: <strong>выдача</strong>`);
+        chipsEl.innerHTML = chips.map(c => `<span class="loco-chip">${c}</span>`).join('');
       }
 
-      // 1. Блок Табеля за месяц
+      // 1. Блок Табеля за месяц (в стиле .loco-rep-row / .loco-rep-box)
       const ts = data.timesheet || {};
-      let tsHtml = '<div style="color:#64748b; font-size:13px;">Записей в табеле пока нет.</div>';
+      let tsHtml = '<div style="font-size:13px; color:#64748b;">Записей в табеле пока нет.</div>';
       if (ts.has_data) {
-        const statPills = [
-          `<span class="loco-chip">Смен: <strong>${ts.shifts}</strong></span>`,
-          `<span class="loco-chip">Часов: <strong>${esc(ts.hours_str)}</strong></span>`,
-          `<span class="loco-chip">Молоко (М): <strong>${ts.milk_shifts}</strong></span>`,
-          `<span class="loco-chip">Отпуск (О/ОВ): <strong>${ts.vacation_days} дн.</strong></span>`,
-          `<span class="loco-chip">Больничный (Б): <strong>${ts.sick_days} дн.</strong></span>`,
-          ts.trip_days ? `<span class="loco-chip">Командировка (К): <strong>${ts.trip_days} дн.</strong></span>` : '',
-          ts.unpaid_days ? `<span class="loco-chip">Без сод. (ДО): <strong>${ts.unpaid_days} дн.</strong></span>` : '',
+        const boxes = [
+          `<div class="loco-rep-box">Смен: <strong>${ts.shifts}</strong> · Часов: <strong>${esc(ts.hours_str)}</strong></div>`,
+          `<div class="loco-rep-box">Молоко (М): <strong>${ts.milk_shifts}</strong></div>`,
+          `<div class="loco-rep-box">Отпуск (О/ОВ): <strong>${ts.vacation_days} дн.</strong></div>`,
+          `<div class="loco-rep-box">Больничный (Б/БН): <strong>${ts.sick_days} дн.</strong></div>`,
+          ts.trip_days ? `<div class="loco-rep-box">Командировка (К): <strong>${ts.trip_days} дн.</strong></div>` : '',
+          ts.unpaid_days ? `<div class="loco-rep-box">Без сод. (ДО): <strong>${ts.unpaid_days} дн.</strong></div>` : '',
         ].filter(Boolean).join('');
-        tsHtml = `<div class="loco-chips">${statPills}</div>`;
+        tsHtml = `<div class="loco-rep-row">${boxes}</div>`;
       }
 
-      // 2. Блок Отпусков
+      // 2. Блок Отпусков (в стиле .loco-mini-table + .loco-pill)
       const vac = data.vacations || {};
       const vacItems = vac.items || [];
-      let vacHtml = '<div style="color:#64748b; font-size:13px;">Периоды отпусков на этот год не заданы.</div>';
+      let vacHtml = '<div style="font-size:13px; color:#64748b;">Периоды отпусков на этот год не заданы.</div>';
       if (vacItems.length) {
         const statusLabel = { active: 'Сейчас в отпуске', upcoming: 'Запланирован', past: 'Использован' };
-        const statusCls = { active: 'loco-status-upcoming', upcoming: 'loco-status-ok', past: 'loco-status-none' };
+        const statusMap = { active: 'upcoming', upcoming: 'ok', past: 'none' };
         vacHtml = `
           <table class="loco-mini-table">
             <thead>
@@ -3211,7 +3214,7 @@
                   <td><strong>${esc(v.start_str)}</strong></td>
                   <td>${esc(v.end_str)}</td>
                   <td>${esc(v.days)}</td>
-                  <td><span class="loco-status ${statusCls[v.status] || 'loco-status-none'}">${statusLabel[v.status] || ''}</span></td>
+                  <td><span class="loco-pill ${locoPillClass(statusMap[v.status] || 'none')}">${statusLabel[v.status] || ''}</span></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -3219,23 +3222,23 @@
         `;
       }
 
-      // 3. Блок Обучения и удостоверений
+      // 3. Блок Обучения и удостоверений (в стиле .loco-mini-table + .loco-pill)
       const tr = data.trainings || {};
       const trItems = tr.items || [];
-      let trHtml = '<div style="color:#64748b; font-size:13px;">Записей об обучении и проверке знаний нет.</div>';
+      let trHtml = '<div style="font-size:13px; color:#64748b;">Записей об обучении и проверке знаний нет.</div>';
       if (trItems.length) {
         trHtml = `
           <table class="loco-mini-table">
             <thead>
-              <tr><th>Вид обучения</th><th>Дата сдачи</th><th>Следующая</th><th>Статус</th></tr>
+              <tr><th style="text-align:left;">Вид обучения</th><th>Дата сдачи</th><th>Следующая</th><th>Статус</th></tr>
             </thead>
             <tbody>
               ${trItems.map(item => `
                 <tr>
-                  <td><strong>${esc(item.training_type)}</strong>${item.cert_num ? `<div style="font-size:11px; color:#64748b;">Удост. ${esc(item.cert_num)}</div>` : ''}</td>
+                  <td style="text-align:left; font-weight:600;">${esc(item.training_type)}${item.cert_num ? `<div style="font-size:11px; font-weight:400; color:#64748b;">Удост. ${esc(item.cert_num)}</div>` : ''}</td>
                   <td>${esc(item.last_date_str)}</td>
                   <td>${esc(item.next_date_str)}</td>
-                  <td><span class="loco-status loco-status-${esc(item.status)}">${esc(item.status_text)}</span></td>
+                  <td><span class="loco-pill ${locoPillClass(item.status)}">${esc(item.status_text)}</span></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -3243,18 +3246,20 @@
         `;
       }
 
-      const trBadge = tr.overdue_count > 0
-        ? `<span class="loco-status loco-status-overdue">Просрочено: ${tr.overdue_count}</span>`
-        : (tr.upcoming_count > 0
-          ? `<span class="loco-status loco-status-upcoming">Скоро срок: ${tr.upcoming_count}</span>`
-          : `<span class="loco-status loco-status-ok">В норме</span>`);
+      const trPillCls = tr.overdue_count > 0 ? 'loco-pill-danger' : (tr.upcoming_count > 0 ? 'loco-pill-warn' : 'loco-pill-ok');
+      const trPillTxt = tr.overdue_count > 0
+        ? `Просрочено: ${tr.overdue_count}`
+        : (tr.upcoming_count > 0 ? `Скоро срок: ${tr.upcoming_count}` : 'В норме');
 
       bodyEl.innerHTML = `
         <div class="loco-sec">
           <div class="loco-sec-head">
-            <div class="loco-sec-title">📋 Табель учета · ${esc(ts.month_name || '')} ${esc(ts.year || '')}</div>
-            <div class="loco-sec-actions">
-              <a class="loco-sec-link" href="${esc(ts.url || '/tabel')}">Открыть Табель &rarr;</a>
+            <div class="loco-sec-title">
+              <span>📋 Табель учета</span>
+              <span class="loco-pill loco-pill-muted">${esc(ts.month_name || '')} ${esc(ts.year || '')}</span>
+            </div>
+            <div class="loco-sec-links">
+              <a class="overdue-action-btn" href="${esc(ts.url || '/tabel')}">Открыть Табель &rarr;</a>
             </div>
           </div>
           ${tsHtml}
@@ -3262,9 +3267,12 @@
 
         <div class="loco-sec">
           <div class="loco-sec-head">
-            <div class="loco-sec-title">🏖️ Отпуска за ${esc(vac.year || '')} г.${vac.total_days ? ` (всего ${vac.total_days} дн.)` : ''}</div>
-            <div class="loco-sec-actions">
-              <a class="loco-sec-link" href="${esc(vac.url || '/otpusk')}">График отпусков &rarr;</a>
+            <div class="loco-sec-title">
+              <span>🏖️ Отпуска за ${esc(vac.year || '')} г.</span>
+              ${vac.total_days ? `<span class="loco-pill loco-pill-muted">Всего ${vac.total_days} дн.</span>` : ''}
+            </div>
+            <div class="loco-sec-links">
+              <a class="overdue-action-btn" href="${esc(vac.url || '/otpusk')}">График отпусков &rarr;</a>
             </div>
           </div>
           ${vacHtml}
@@ -3272,9 +3280,12 @@
 
         <div class="loco-sec">
           <div class="loco-sec-head">
-            <div class="loco-sec-title">🎓 Обучение и удостоверения ${trBadge}</div>
-            <div class="loco-sec-actions">
-              <a class="loco-sec-link" href="${esc(tr.url || '/edu')}">Открыть Обучение &rarr;</a>
+            <div class="loco-sec-title">
+              <span>🎓 Обучение и удостоверения</span>
+              <span class="loco-pill ${trPillCls}">${trPillTxt}</span>
+            </div>
+            <div class="loco-sec-links">
+              <a class="overdue-action-btn" href="${esc(tr.url || '/edu')}">Открыть Обучение &rarr;</a>
             </div>
           </div>
           ${trHtml}
