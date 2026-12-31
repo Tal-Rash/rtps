@@ -4,6 +4,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#276ef1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="РТПС">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/pwa-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/pwa-icon.svg">
   <title>Участок РТПС</title>
   <script>
     // Встроенный режим окна «Помощь» поверх другого модуля (?embed=1)
@@ -959,6 +965,23 @@
     .qs-pill:hover { background: #eff6ff; border-color: #93c5fd; }
     .qs-pill-primary { background: #276ef1; color: #fff; border-color: #276ef1; }
     .qs-pill-primary:hover { background: #1d4ed8; }
+
+    /* Мобильная адаптация для работы со смартфона в депо */
+    @media (max-width: 720px) {
+      .wrap { padding: 14px 12px 24px; }
+      .hero { flex-direction: column; align-items: stretch; gap: 12px; }
+      .top-right { align-items: stretch; }
+      .top-right > div:first-child { justify-content: flex-start !important; gap: 6px !important; }
+      .badge { font-size: 12px; padding: 6px 10px; }
+      .quick-search-kbd { display: none; }
+      .quick-search-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+      .modal-card, .loco-modal-card { width: 98% !important; max-width: 98% !important; max-height: 92vh; border-radius: 14px; }
+      .modal-header, .modal-footer, .loco-toolbar, .loco-sections { padding-left: 12px; padding-right: 12px; }
+      .loco-select { width: 100%; min-width: 0; }
+      #overdueTableContainer, .loco-sec { overflow-x: auto; }
+      .overdue-table, .loco-mini-table { min-width: 520px; }
+      .grid { grid-template-columns: 1fr; gap: 12px; }
+    }
   </style>
 </head>
 
@@ -1258,11 +1281,14 @@
                 оснастки (позиции с отметкой «В ремонте» исключаются из просрочек).</li>
             </ol>
             <div class="help-callout">
-              Из окна контроля сроков можно нажать кнопку справа от строки, чтобы сразу перейти к нужному локомотиву или
-              модулю. В шапке каждого модуля рядом с <span class="help-kbd">На главную</span> есть кнопка
-              <span class="help-kbd">?</span> — она сразу открывает соответствующий раздел этой инструкции.
-              Администратору в шапке также доступны <span class="help-kbd">Управление доступом</span> (со
-              счётчиком новых заявок) и <span class="help-kbd">Журнал</span> (время входа по МСК).
+              Из окна контроля сроков можно нажать на название тепловоза, чтобы открыть его <strong>Карточку
+                локомотива</strong>, или кнопку справа от строки для перехода в нужный модуль. В шапке главной доступны
+              <strong>🚂 Локомотивы</strong> (единая сводка по КП, ремонтам и АЛСН), <strong>Быстрый поиск</strong>
+              (<span class="help-kbd">Ctrl+K</span> — по номеру локомотива или ФИО сотрудника с учётом локальных ПДн),
+              а для администратора — <span class="help-kbd">Управление доступом</span> и
+              <span class="help-kbd">Журнал</span> (пользователи онлайн, входы/визиты и аудит сохранений по всем
+              модулям). Сайт можно установить на смартфон как приложение (PWA — через меню браузера «Установить
+              приложение» / «На экран Домой»).
             </div>
           </section>
 
@@ -1297,8 +1323,10 @@
               <li><strong>График ремонтов</strong>: долгосрочный 16-шаговый цикл ремонтов (План/Факт) по локомотивам с
                 закреплённым столбцом <strong>«Ближайший»</strong> (показывает следующий плановый ремонт и срок; клик по
                 плашке прокручивает таблицу к нужному столбцу), цветовой индикацией (просроченные, ≤ 30 дн., ближайший,
-                выполненные), кнопкой <span class="help-kbd">Скрыть прошедшие</span> и настройкой межремонтных интервалов
-                через <span class="help-kbd">Периодичность</span>.</li>
+                выполненные), быстрым вводом дат как в АЛСН (<code>251226</code> → <code>25.12.2026</code>), кнопками
+                <span class="help-kbd">Подтянуть факт</span> (автоподстановка выполненных <code>ТР1</code>–<code>КР</code>
+                из месячного графика в пустые ячейки), <span class="help-kbd">Скрыть прошедшие</span> и настройкой
+                межремонтных интервалов через <span class="help-kbd">Периодичность</span>.</li>
               <li><strong>Сводка</strong>: сводная таблица фактических ремонтов с фильтрами и проверкой наличия замера КП
                 (для <code>ТО2</code> требуется точное совпадение даты замера с датой ремонта, для остальных видов
                 ремонта — допуск ±15 дней).</li>
@@ -1374,12 +1402,13 @@
                 <ul>
                   <li><strong>Графики</strong> — режимы <span class="help-kbd">Одна КП</span>, <span
                       class="help-kbd">Все КП</span> и отдельная страница <span class="help-kbd">Графики</span> с
-                    карточками по каждой КП; при наведении отображается подсказка с датой, значениями Л/П и разницей
-                    (Л − П), серии можно скрывать/показывать кликом по легенде, а результат сохранять кнопкой <span
-                      class="help-kbd">PNG</span>.</li>
+                    карточками по каждой КП; отображаются пунктирные линии норм (<em>Внимание</em> и <em>Предел</em>),
+                    при наведении показывается подсказка с датой, значениями Л/П и разницей (Л − П), серии можно
+                    скрывать/показывать кликом по легенде, а результат сохранять кнопкой <span class="help-kbd">PNG</span>.</li>
                   <li><strong>Сводная таблица</strong> — показывает текущие значения Л/П, изменение за период, запас до
-                    браковочного предела из раздела «Нормы» и статус (<strong>В норме</strong> / <strong>Внимание</strong>
-                    / <strong>Брак</strong>). Клик по строке КП сразу открывает её график выше.</li>
+                    браковочного предела, <strong>прогноз срока до предела</strong> (по скорости износа после последней
+                    обточки) и статус (<strong>В норме</strong> / <strong>Внимание</strong> / <strong>Брак</strong>).
+                    Клик по строке КП сразу открывает её график выше.</li>
                 </ul>
               </li>
               <li><strong>График замеров</strong>: расчёт крайних сроков замеров колесных пар (последний замер + 30
@@ -2630,6 +2659,11 @@
         if (box && box.style.display !== 'none') box.style.display = 'none';
       }
     });
+
+    // Регистрация Service Worker для поддержки установки РТПС как PWA на смартфоне
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
 
     // Пульс активности (heartbeat) на главной странице для отслеживания онлайна
     (function startHomeHeartbeat() {

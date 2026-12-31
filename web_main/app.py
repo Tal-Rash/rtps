@@ -263,6 +263,73 @@ async def help_modal_js():
         headers={"Cache-Control": "no-cache"},
     )
 
+
+# Манифест, иконка и Service Worker для установки РТПС на телефон как PWA-приложение
+PWA_MANIFEST_JSON = json.dumps(
+    {
+        "name": "Участок РТПС",
+        "short_name": "РТПС",
+        "description": "Комплекс учёта и планирования участка РТПС",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#f4f7fb",
+        "theme_color": "#276ef1",
+        "icons": [
+            {
+                "src": "/pwa-icon.svg",
+                "sizes": "any",
+                "type": "image/svg+xml",
+                "purpose": "any maskable",
+            }
+        ],
+    },
+    ensure_ascii=False,
+)
+
+PWA_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#276ef1"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <text x="256" y="290" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="146" font-weight="800" letter-spacing="4">РТПС</text>
+  <rect x="96" y="346" width="320" height="18" rx="9" fill="rgba(255,255,255,0.35)"/>
+</svg>"""
+
+PWA_SW_JS = """// Service Worker для установки РТПС как PWA (всегда сеть-приоритет, без устаревшего кэша данных)
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+self.addEventListener('fetch', (event) => {
+  // Пропускаем запросы напрямую в сеть, чтобы всегда отображать актуальные данные из БД
+  event.respondWith(fetch(event.request));
+});
+"""
+
+
+@app.get("/manifest.json")
+async def pwa_manifest():
+    """Веб-манифест PWA для установки на экран смартфона."""
+    return Response(content=PWA_MANIFEST_JSON, media_type="application/manifest+json; charset=utf-8")
+
+
+@app.get("/pwa-icon.svg")
+async def pwa_icon():
+    """Векторная иконка приложения РТПС для PWA и вкладок браузера."""
+    return Response(content=PWA_ICON_SVG, media_type="image/svg+xml; charset=utf-8", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/sw.js")
+async def pwa_service_worker():
+    """Service Worker для поддержки установки PWA."""
+    return Response(content=PWA_SW_JS, media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
 def _cookie_value(user_id: str, role: str, modules: str, full_name: str) -> str:
     import urllib.parse
     sec = load_web_secret()
