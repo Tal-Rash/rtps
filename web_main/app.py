@@ -490,55 +490,160 @@ async def api_heartbeat(request: Request, path: str = "/"):
 
 @app.get("/api/quick-search-index")
 async def api_quick_search_index(request: Request):
-    """Возвращает облегчённый индекс локомотивов и сотрудников для быстрого поиска на главной."""
+    """Возвращает облегчённый индекс локомотивов, сотрудников, приборов АЛСН и оборудования для быстрого поиска."""
     session = get_current_session(request)
     if not session:
         return Response(content='{"error":"Unauthorized"}', status_code=401, media_type="application/json")
 
     locomotives = list_active_locomotives(COMMON_DB_FILE)
     employees: list[dict] = []
+    alsn_devices: list[dict] = []
+    equipment_items: list[dict] = []
+
     if COMMON_DB_FILE.exists():
         try:
             with connect_sqlite(COMMON_DB_FILE) as conn:
                 conn.row_factory = None
                 cur = conn.cursor()
-                y_row = cur.execute("SELECT MAX(y) FROM employees").fetchone()
-                max_y = int(y_row[0]) if y_row and y_row[0] is not None else dt.date.today().year
-                rows = cur.execute(
-                    """
-                    SELECT DISTINCT tab_num, name, COALESCE(pos, ''), COALESCE(exclude_date, '')
-                    FROM employees
-                    WHERE y=? AND TRIM(COALESCE(name, '')) <> ''
-                    ORDER BY rowid ASC
-                    """,
-                    (max_y,),
-                ).fetchall()
-                seen_tabs: set[str] = set()
-                for r in rows:
-                    tab_num = str(r[0] or "").strip()
-                    name = str(r[1] or "").strip()
-                    pos = str(r[2] or "").strip()
-                    exc = str(r[3] or "").strip()
-                    if exc:
-                        continue
-                    key = tab_num or name
-                    if key in seen_tabs:
-                        continue
-                    seen_tabs.add(key)
-                    digits = "".join(ch for ch in (tab_num or name) if ch.isdigit())
-                    num_part = int(digits) if digits else 0
-                    employees.append({
-                        "id": f"ID_{num_part:03d}" if num_part else tab_num,
-                        "num": num_part,
-                        "tab_num": tab_num,
-                        "name": f"Работник №{num_part}" if num_part else name,
-                        "pos": f"Должность №{num_part}" if num_part else pos,
-                    })
+                existing_tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+
+                # 1. Сотрудники (обезличенные — ПДн расшифровываются на клиенте)
+                if "employees" in existing_tables:
+                    y_row = cur.execute("SELECT MAX(y) FROM employees").fetchone()
+                    max_y = int(y_row[0]) if y_row and y_row[0] is not None else dt.date.today().year
+                    rows = cur.execute(
+                        """
+                        SELECT DISTINCT tab_num, name, COALESCE(pos, ''), COALESCE(exclude_date, '')
+                        FROM employees
+                        WHERE y=? AND TRIM(COALESCE(name, '')) <> ''
+                        ORDER BY rowid ASC
+                        """,
+                        (max_y,),
+                    ).fetchall()
+                    seen_tabs: set[str] = set()
+                    for r in rows:
+                        tab_num = str(r[0] or "").strip()
+                        name = str(r[1] or "").strip()
+                        pos = str(r[2] or "").strip()
+                        exc = str(r[3] or "").strip()
+                        if exc:
+                            continue
+                        key = tab_num or name
+                        if key in seen_tabs:
+                            continue
+                        seen_tabs.add(key)
+                        digits = "".join(ch for ch in (tab_num or name) if ch.isdigit())
+                        num_part = int(digits) if digits else 0
+                        employees.append({
+                            "id": f"ID_{num_part:03d}" if num_part else tab_num,
+                            "num": num_part,
+                            "tab_num": tab_num,
+                            "name": f"Работник №{num_part}" if num_part else name,
+                            "pos": f"Должность №{num_part}" if num_part else pos,
+                        })
+
+                # 2. Приборы безопасности АЛСН (сопоставляем с локомотивами для точного местонахождения)
+                wh_table = "alsn_warehouse" if "alsn_warehouse" in existing_tables else ("warehouse" if "warehouse" in existing_tables else "")
+                loco_table = "alsn_locomotives" if "alsn_locomotives" in existing_tables else ("locomotives" if "locomotives" in existing_tables else "")
+                if wh_table:
+                    loco_map: dict[tuple[str, str], str] = {}
+                    if loco_table:
+                        try:
+                            for lr in cur.execute(f"SELECT series, number, devices_json FROM {loco_table}").fetchall():
+                                ser = str(lr[0] or "").strip()
+                                num = str(lr[1] or "").strip()
+                                loco_lbl = f"{ser} №{num}".strip() if ser and num else (num or ser)
+                                for d in json.loads(lr[2] or "[]"):
+                                    if isinstance(d, dict):
+                                        dt_t = str(d.get("type") or "").strip().lower()
+                                        dt_n = str(d.get("number") or "").strip().lower()
+                                        if dt_n:
+                                            cn = dt_n.lstrip("0") or "0"
+                                            if dt_t:
+                                                loco_map[(dt_t, dt_n)] = loco_lbl
+                                                loco_map[(dt_t, cn)] = loco_lbl
+                                            loco_map[("*", dt_n)] = loco_lbl
+                                            loco_map[("*", cn)] = loco_lbl
+                        except Exception:
+                            pass
+
+                    wh_cols = [c[1] for c in cur.execute(f"PRAGMA table_info({wh_table})").fetchall()]
+                    has_rep = "in_repair" in wh_cols
+                    q_cols = "type, number, COALESCE(next_verification_date, ''), COALESCE(location, '')" + (", COALESCE(in_repair, 0)" if has_rep else "")
+                    for wr in cur.execute(f"SELECT {q_cols} FROM {wh_table} ORDER BY sort_order ASC, id ASC").fetchall():
+                        d_type = str(wr[0] or "").strip()
+                        d_num = str(wr[1] or "").strip()
+                        if not d_type and not d_num:
+                            continue
+                        dt_l = d_type.lower()
+                        dn_l = d_num.lower()
+                        cn_l = dn_l.lstrip("0") or "0"
+                        loc = (
+                            loco_map.get((dt_l, dn_l))
+                            or loco_map.get((dt_l, cn_l))
+                            or loco_map.get(("*", dn_l))
+                            or loco_map.get(("*", cn_l))
+                            or str(wr[3] or "").strip()
+                            or "Депо"
+                        )
+                        in_rep = bool(wr[4] in (1, "1", True, "true", "True")) if has_rep else False
+                        label = f"{d_type} №{d_num}".strip() if d_type and d_num else (d_num or d_type)
+                        alsn_devices.append({
+                            "type": d_type,
+                            "number": d_num,
+                            "label": label,
+                            "location": loc,
+                            "next_date": str(wr[2] or "").strip(),
+                            "in_repair": in_rep,
+                        })
+
+                # 3. Оборудование и инструмент (домкраты + инструмент)
+                if "jacks" in existing_tables:
+                    for jr in cur.execute(
+                        "SELECT COALESCE(name, ''), COALESCE(inv_number, ''), COALESCE(next_test_date, ''), COALESCE(in_repair, 0) FROM jacks ORDER BY sort_order ASC, id ASC"
+                    ).fetchall():
+                        j_name = str(jr[0] or "").strip()
+                        j_inv = str(jr[1] or "").strip()
+                        if not j_name and not j_inv:
+                            continue
+                        equipment_items.append({
+                            "category": "Домкраты",
+                            "name": j_name,
+                            "inv_number": j_inv,
+                            "location": "Участок РТПС",
+                            "next_date": str(jr[2] or "").strip(),
+                            "in_repair": bool(jr[3] in (1, "1", True, "true", "True")),
+                        })
+                if "tools" in existing_tables:
+                    for tr in cur.execute(
+                        "SELECT COALESCE(category, ''), COALESCE(name, ''), COALESCE(inv_number, ''), COALESCE(location, ''), COALESCE(next_test_date, ''), COALESCE(in_repair, 0) FROM tools ORDER BY sort_order ASC, id ASC"
+                    ).fetchall():
+                        t_cat = str(tr[0] or "Оборудование").strip()
+                        t_name = str(tr[1] or "").strip()
+                        t_inv = str(tr[2] or "").strip()
+                        if not t_name and not t_inv:
+                            continue
+                        equipment_items.append({
+                            "category": t_cat,
+                            "name": t_name,
+                            "inv_number": t_inv,
+                            "location": str(tr[3] or "").strip() or "Участок РТПС",
+                            "next_date": str(tr[4] or "").strip(),
+                            "in_repair": bool(tr[5] in (1, "1", True, "true", "True")),
+                        })
         except Exception as exc:
-            print(f"[quick-search] Ошибка чтения сотрудников: {exc}")
+            print(f"[quick-search] Ошибка чтения индекса: {exc}")
 
     return Response(
-        content=json.dumps({"locomotives": locomotives, "employees": employees}, ensure_ascii=False),
+        content=json.dumps(
+            {
+                "locomotives": locomotives,
+                "employees": employees,
+                "alsn": alsn_devices,
+                "equipment": equipment_items,
+            },
+            ensure_ascii=False,
+        ),
         media_type="application/json",
         headers={"Cache-Control": "no-store"},
     )

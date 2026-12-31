@@ -1114,7 +1114,7 @@
         <div class="quick-search-input-box">
           <span style="font-size:16px; color:#64748b;">🔍</span>
           <input id="quickSearchInput" class="quick-search-input" type="text" autocomplete="off"
-            placeholder="Быстрый поиск: номер локомотива (767, 3346...) или фамилия сотрудника..."
+            placeholder="Быстрый поиск: локомотив, сотрудник, прибор АЛСН или оборудование..."
             onfocus="ensureQuickSearchIndex()" oninput="runQuickSearch(this.value)">
           <button id="quickSearchClear" class="quick-search-clear" type="button" onclick="clearQuickSearch()" title="Очистить">&times;</button>
           <span class="quick-search-kbd">Ctrl + K</span>
@@ -2798,6 +2798,16 @@
         return hay.includes(q);
       }).slice(0, 8);
 
+      const alsn = (quickSearchIndex.alsn || []).filter(d => {
+        const hay = `${d.type} ${d.number} ${d.label} ${d.location} ${d.next_date}`.toLowerCase();
+        return hay.includes(q);
+      }).slice(0, 6);
+
+      const equip = (quickSearchIndex.equipment || []).filter(eq => {
+        const hay = `${eq.category} ${eq.name} ${eq.inv_number} ${eq.location} ${eq.next_date}`.toLowerCase();
+        return hay.includes(q);
+      }).slice(0, 6);
+
       let html = '';
       if (locos.length) {
         html += '<div class="quick-search-group-title">Локомотивы</div>';
@@ -2834,6 +2844,45 @@
             </div>
           </div>
         `).join('');
+      }
+      if (alsn.length) {
+        html += '<div class="quick-search-group-title">Приборы безопасности АЛСН</div>';
+        html += alsn.map(d => {
+          const metaParts = [d.location || 'Депо'];
+          if (d.in_repair) metaParts.push('в ремонте');
+          else if (d.next_date) metaParts.push(`поверка до ${d.next_date}`);
+          return `
+            <div class="quick-search-row">
+              <div class="quick-search-main">
+                <strong>📡 ${esc(d.label)}</strong>
+                <span class="quick-search-sub">${esc(metaParts.join(' · '))}</span>
+              </div>
+              <div class="quick-search-links">
+                <a class="qs-pill qs-pill-primary" href="/alsn">Открыть АЛСН</a>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      if (equip.length) {
+        html += '<div class="quick-search-group-title">Оборудование и инструмент</div>';
+        html += equip.map(eq => {
+          const title = eq.inv_number ? `${eq.name} (инв. №${eq.inv_number})` : eq.name;
+          const metaParts = [eq.category, eq.location].filter(Boolean);
+          if (eq.in_repair) metaParts.push('в ремонте');
+          else if (eq.next_date) metaParts.push(`до ${eq.next_date}`);
+          return `
+            <div class="quick-search-row">
+              <div class="quick-search-main">
+                <strong>🔧 ${esc(title)}</strong>
+                <span class="quick-search-sub">${esc(metaParts.join(' · '))}</span>
+              </div>
+              <div class="quick-search-links">
+                <a class="qs-pill qs-pill-primary" href="/equipment">Открыть</a>
+              </div>
+            </div>
+          `;
+        }).join('');
       }
       if (!html) {
         html = '<div style="padding:14px; text-align:center; color:#64748b; font-size:13px;">Ничего не найдено</div>';
