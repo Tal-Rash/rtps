@@ -59,6 +59,8 @@
     }
 
     .hero {
+      position: relative;
+      z-index: 200;
       display: flex;
       justify-content: space-between;
       gap: 16px;
@@ -1000,9 +1002,11 @@
       align-items: center;
       gap: 7px;
       font-family: inherit;
+      outline: none;
       transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
     }
     .user-menu-btn:hover { background: #e5eeff; border-color: #93c5fd; }
+    .user-menu-btn:focus-visible { box-shadow: 0 0 0 3px rgba(39, 110, 241, 0.22); }
     .user-menu-caret { font-size: 11px; opacity: 0.75; transition: transform 0.15s; }
     .user-menu-wrap.open .user-menu-caret { transform: rotate(180deg); }
     .user-menu-dropdown {
