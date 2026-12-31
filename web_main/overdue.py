@@ -103,7 +103,11 @@ def get_overdue_summary(
     alsn_category = _check_alsn_overdues(a_db, today)
     categories.append(alsn_category)
 
-    # 4. Просрочки проверок и испытаний оборудования и инструмента
+    # 4. Просрочки и приближение сроков обучения сотрудников
+    edu_category = _check_edu_overdues(c_db, today)
+    categories.append(edu_category)
+
+    # 5. Просрочки проверок и испытаний оборудования и инструмента
     equipment_category = _check_equipment_overdues(e_db, today)
     categories.append(equipment_category)
 
@@ -621,6 +625,133 @@ def _check_ppr_overdues(db_path: Path, today: dt.date) -> dict:
         "count": len(overdue_items),
         "upcoming_count": len(upcoming_items),
         "unit_label": "ремонтов",
+        "items": overdue_items,
+        "upcoming_items": upcoming_items,
+    }
+
+
+def _check_edu_overdues(db_path: Path, today: dt.date) -> dict:
+    """
+    Проверяет просроченные и приближающиеся сроки обучения/проверки знаний сотрудников
+    из таблиц employee_trainings и training_columns (только активные сотрудники без даты выбытия).
+    """
+    overdue_items: list[dict] = []
+    upcoming_items: list[dict] = []
+    end_of_next_month = get_end_of_next_month(today)
+
+    if not db_path.exists():
+        return {
+            "id": "edu",
+            "title": "Обучение сотрудников",
+            "count": 0,
+            "upcoming_count": 0,
+            "unit_label": "записей",
+            "items": [],
+            "upcoming_items": [],
+        }
+
+    try:
+        with connect_sqlite(db_path) as conn:
+            conn.row_factory = None
+            cur = conn.cursor()
+            existing_tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            if "employee_trainings" not in existing_tables:
+                return {
+                    "id": "edu",
+                    "title": "Обучение сотрудников",
+                    "count": 0,
+                    "upcoming_count": 0,
+                    "unit_label": "записей",
+                    "items": [],
+                    "upcoming_items": [],
+                }
+
+            # Периодичность по умолчанию для каждого вида обучения
+            col_periods: dict[str, int] = {}
+            if "training_columns" in existing_tables:
+                for name_raw, per_raw in cur.execute("SELECT name, COALESCE(period_months, 12) FROM training_columns").fetchall():
+                    if name_raw:
+                        col_periods[str(name_raw).strip()] = int(per_raw or 12)
+
+            # Активные сотрудники за последний год (без даты увольнения/перевода)
+            active_emps: dict[str, tuple[str, int]] = {}
+            if "employees" in existing_tables:
+                y_row = cur.execute("SELECT MAX(y) FROM employees").fetchone()
+                max_y = int(y_row[0]) if y_row and y_row[0] is not None else today.year
+                for tab_raw, name_raw, exc_raw in cur.execute(
+                    "SELECT tab_num, name, COALESCE(exclude_date, '') FROM employees WHERE y=?",
+                    (max_y,),
+                ).fetchall():
+                    if str(exc_raw or "").strip():
+                        continue
+                    t_key = str(tab_raw or "").strip()
+                    n_val = str(name_raw or "").strip()
+                    if not t_key:
+                        continue
+                    digits = "".join(ch for ch in (t_key or n_val) if ch.isdigit())
+                    num_part = int(digits) if digits else 0
+                    anon_name = f"Работник №{num_part}" if num_part else n_val
+                    active_emps[t_key] = (anon_name, num_part)
+
+            rows = cur.execute(
+                "SELECT tab_num, training_type, last_date, period_months FROM employee_trainings WHERE TRIM(COALESCE(last_date, '')) <> ''"
+            ).fetchall()
+
+            for tab_raw, ttype_raw, ldate_raw, per_raw in rows:
+                t_key = str(tab_raw or "").strip()
+                if active_emps and t_key not in active_emps:
+                    continue
+                ttype = str(ttype_raw or "").strip().replace("\n", " ")
+                last_dt = parse_alsn_date(str(ldate_raw or "").strip()[:10])
+                if not last_dt:
+                    continue
+                period_m = int(per_raw or 0) if per_raw is not None else 0
+                if period_m <= 0:
+                    period_m = col_periods.get(str(ttype_raw or "").strip(), 12)
+                if period_m <= 0:
+                    continue
+
+                next_dt = add_months_to_date(last_dt, period_m)
+                emp_label, emp_num = active_emps.get(t_key, (t_key, 0))
+
+                if next_dt < today:
+                    overdue_items.append({
+                        "tab_num": t_key,
+                        "emp_num": emp_num,
+                        "emp_name": emp_label,
+                        "training_type": ttype,
+                        "last_date_str": last_dt.strftime("%d.%m.%Y"),
+                        "limit_date": next_dt.isoformat(),
+                        "limit_date_str": next_dt.strftime("%d.%m.%Y"),
+                        "days_overdue": (today - next_dt).days,
+                        "days_remaining": 0,
+                        "url": "/edu",
+                    })
+                elif next_dt <= end_of_next_month:
+                    upcoming_items.append({
+                        "tab_num": t_key,
+                        "emp_num": emp_num,
+                        "emp_name": emp_label,
+                        "training_type": ttype,
+                        "last_date_str": last_dt.strftime("%d.%m.%Y"),
+                        "limit_date": next_dt.isoformat(),
+                        "limit_date_str": next_dt.strftime("%d.%m.%Y"),
+                        "days_overdue": 0,
+                        "days_remaining": (next_dt - today).days,
+                        "url": "/edu",
+                    })
+
+        overdue_items.sort(key=lambda x: x["days_overdue"], reverse=True)
+        upcoming_items.sort(key=lambda x: x["days_remaining"])
+    except Exception as exc:
+        print(f"[overdue] Ошибка при проверке обучения: {exc}")
+
+    return {
+        "id": "edu",
+        "title": "Обучение сотрудников",
+        "count": len(overdue_items),
+        "upcoming_count": len(upcoming_items),
+        "unit_label": "записей",
         "items": overdue_items,
         "upcoming_items": upcoming_items,
     }

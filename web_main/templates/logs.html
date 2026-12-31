@@ -3,15 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Журнал входов, сохранений и онлайн</title>
+  <title>Журнал активности и онлайн</title>
   <style>
     body { margin:0; font-family:Segoe UI, Arial, sans-serif; background:#f4f7fb; color:#102033; padding:20px; }
-    .card { max-width:980px; margin:0 auto; background:#fff; border:1px solid #d9e2ef; border-radius:18px; padding:24px; box-shadow:0 12px 32px rgba(16,32,51,.08); }
+    .card { max-width:1020px; margin:0 auto; background:#fff; border:1px solid #d9e2ef; border-radius:18px; padding:24px; box-shadow:0 12px 32px rgba(16,32,51,.08); }
     .top-bar { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:18px; }
-    .top-actions { display:flex; gap:10px; align-items:center; }
-    .btn { padding:7px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; color:#102033; font:inherit; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none; }
+    .top-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .btn { padding:7px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; color:#102033; font:inherit; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
     .btn:hover { background:#f8fafc; }
     .btn-link { color:#276ef1; border-color:#bfdbfe; background:#eff6ff; }
+    .btn-backup { color:#15803d; border-color:#bbf7d0; background:#ecfdf3; }
+    .btn-backup:hover { background:#dcfce7; }
     .online-box { padding:14px 16px; border:1px solid #bbf7d0; border-radius:14px; background:#f0fdf4; margin-bottom:18px; }
     .online-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
     .online-title { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:700; color:#166534; }
@@ -25,6 +27,9 @@
     .tabs { display:flex; gap:8px; margin-bottom:12px; border-bottom:1px solid #e2e8f0; padding-bottom:10px; flex-wrap:wrap; }
     .tab-btn { padding:8px 16px; border-radius:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
     .tab-btn.active { background:#276ef1; color:#fff; border-color:#276ef1; }
+    .filters-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+    .filter-input, .filter-select { padding:7px 11px; border-radius:9px; border:1px solid #cbd5e1; background:#fff; font:inherit; font-size:13px; color:#0f172a; }
+    .filter-input { flex:1; min-width:200px; }
     .tab-panel { display:none; }
     .tab-panel.active { display:block; }
     table { width:100%; border-collapse:collapse; margin-top:4px; }
@@ -44,6 +49,7 @@
     <div class="top-bar">
       <h1 style="margin:0; font-size:22px;">Журнал активности и онлайн</h1>
       <div class="top-actions">
+        <a href="/api/backup-db" class="btn btn-backup" title="Скачать ZIP-архив баз данных common_database.db и web_users.db">⬇ Бэкап БД</a>
         <button type="button" class="btn" onclick="refreshLogsNow()">Обновить</button>
         <a href="/" class="btn btn-link">На главную</a>
       </div>
@@ -75,6 +81,29 @@
       <button id="tabBtnSaves" type="button" class="tab-btn" onclick="switchLogTab('saves')">Сохранения в модулях (<span id="savesCount">{{ saves|length }}</span>)</button>
     </div>
 
+    <div class="filters-bar">
+      <input id="logFilterSearch" class="filter-input" type="text" placeholder="Поиск по ФИО, модулю или деталям..." oninput="renderFilteredTables()">
+      <select id="logFilterModule" class="filter-select" onchange="renderFilteredTables()">
+        <option value="">Все модули</option>
+        <option value="Главная">Главная</option>
+        <option value="График ППР">График ППР</option>
+        <option value="Замер КП">Замер КП</option>
+        <option value="Табель учета">Табель учета</option>
+        <option value="График отпусков">График отпусков</option>
+        <option value="Обучение">Обучение</option>
+        <option value="АЛСН">АЛСН</option>
+        <option value="Справочник">Справочник</option>
+        <option value="Оборудование">Оборудование</option>
+        <option value="Журнал">Журнал</option>
+      </select>
+      <select id="logFilterEvent" class="filter-select" onchange="renderFilteredTables()">
+        <option value="">Все события</option>
+        <option value="Авторизация">Авторизация</option>
+        <option value="Визит">Визит</option>
+      </select>
+      <button type="button" class="btn" onclick="resetLogFilters()">Сбросить</button>
+    </div>
+
     <div id="tabPanelVisits" class="tab-panel active" style="overflow-x:auto;">
       <table>
         <thead>
@@ -86,21 +115,7 @@
             <th style="width:170px;">Время (МСК)</th>
           </tr>
         </thead>
-        <tbody id="logsBody">
-          {% for l in logs %}
-          <tr>
-            <td>{{ l.id }}</td>
-            <td><strong>{{ l.user_name }}</strong></td>
-            <td>
-              <span class="ev-badge {% if l.event_type == 'Авторизация' %}ev-auth{% else %}ev-visit{% endif %}">{{ l.event_type }}</span>
-            </td>
-            <td class="mod-text">{{ l.module_name or '—' }}</td>
-            <td class="time-text">{{ l.login_time }}</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="5" style="text-align:center; color:#64748b;">{{ error_message or 'Нет записей' }}</td></tr>
-          {% endfor %}
-        </tbody>
+        <tbody id="logsBody"></tbody>
       </table>
     </div>
 
@@ -115,24 +130,17 @@
             <th style="width:170px;">Время (МСК)</th>
           </tr>
         </thead>
-        <tbody id="savesBody">
-          {% for s in saves %}
-          <tr>
-            <td>{{ s.id }}</td>
-            <td><strong>{{ s.user_name }}</strong></td>
-            <td><span class="ev-badge ev-save">{{ s.module_name }}</span></td>
-            <td class="mod-text">{{ s.details or '—' }}</td>
-            <td class="time-text">{{ s.saved_at }}</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="5" style="text-align:center; color:#64748b;">Сохранений пока не зафиксировано</td></tr>
-          {% endfor %}
-        </tbody>
+        <tbody id="savesBody"></tbody>
       </table>
     </div>
   </div>
 
   <script>
+    // Начальные данные журнала для клиентской фильтрации без перезагрузки
+    let cachedLogs = {{ logs | tojson | safe }};
+    let cachedSaves = {{ saves | tojson | safe }};
+    let activeLogTab = 'visits';
+
     // Экранирование HTML для безопасного обновления таблиц
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -140,10 +148,80 @@
 
     // Переключение вкладок журнала
     function switchLogTab(tab) {
+      activeLogTab = tab;
       document.getElementById('tabBtnVisits')?.classList.toggle('active', tab === 'visits');
       document.getElementById('tabBtnSaves')?.classList.toggle('active', tab === 'saves');
       document.getElementById('tabPanelVisits')?.classList.toggle('active', tab === 'visits');
       document.getElementById('tabPanelSaves')?.classList.toggle('active', tab === 'saves');
+      const evSel = document.getElementById('logFilterEvent');
+      if (evSel) evSel.style.display = tab === 'visits' ? '' : 'none';
+    }
+
+    // Сброс всех фильтров
+    function resetLogFilters() {
+      const s = document.getElementById('logFilterSearch');
+      const m = document.getElementById('logFilterModule');
+      const e = document.getElementById('logFilterEvent');
+      if (s) s.value = '';
+      if (m) m.value = '';
+      if (e) e.value = '';
+      renderFilteredTables();
+    }
+
+    // Отрисовка таблиц с учётом выбранных фильтров
+    function renderFilteredTables() {
+      const q = String(document.getElementById('logFilterSearch')?.value || '').trim().toLowerCase();
+      const mod = String(document.getElementById('logFilterModule')?.value || '').trim();
+      const ev = String(document.getElementById('logFilterEvent')?.value || '').trim();
+
+      const filteredLogs = (cachedLogs || []).filter(l => {
+        if (mod && String(l.module_name || '') !== mod) return false;
+        if (ev && String(l.event_type || 'Авторизация') !== ev) return false;
+        if (q) {
+          const hay = `${l.user_name || ''} ${l.module_name || ''} ${l.event_type || ''} ${l.login_time || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const filteredSaves = (cachedSaves || []).filter(s => {
+        if (mod && String(s.module_name || '') !== mod) return false;
+        if (q) {
+          const hay = `${s.user_name || ''} ${s.module_name || ''} ${s.details || ''} ${s.saved_at || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const logsBody = document.getElementById('logsBody');
+      if (logsBody) {
+        logsBody.innerHTML = filteredLogs.length
+          ? filteredLogs.map(l => `
+              <tr>
+                <td>${esc(l.id)}</td>
+                <td><strong>${esc(l.user_name)}</strong></td>
+                <td><span class="ev-badge ${l.event_type === 'Авторизация' ? 'ev-auth' : 'ev-visit'}">${esc(l.event_type || 'Авторизация')}</span></td>
+                <td class="mod-text">${esc(l.module_name || '—')}</td>
+                <td class="time-text">${esc(l.login_time)}</td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="5" style="text-align:center; color:#64748b;">Нет записей по фильтру</td></tr>';
+      }
+
+      const savesBody = document.getElementById('savesBody');
+      if (savesBody) {
+        savesBody.innerHTML = filteredSaves.length
+          ? filteredSaves.map(s => `
+              <tr>
+                <td>${esc(s.id)}</td>
+                <td><strong>${esc(s.user_name)}</strong></td>
+                <td><span class="ev-badge ev-save">${esc(s.module_name)}</span></td>
+                <td class="mod-text">${esc(s.details || '—')}</td>
+                <td class="time-text">${esc(s.saved_at)}</td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="5" style="text-align:center; color:#64748b;">Нет записей по фильтру</td></tr>';
+      }
     }
 
     // Автообновление списка онлайн-пользователей, журнала входов и аудита сохранений
@@ -153,13 +231,13 @@
         if (!res.ok) return;
         const data = await res.json();
         const online = Array.isArray(data.online) ? data.online : [];
-        const logs = Array.isArray(data.logs) ? data.logs : [];
-        const saves = Array.isArray(data.saves) ? data.saves : [];
+        cachedLogs = Array.isArray(data.logs) ? data.logs : [];
+        cachedSaves = Array.isArray(data.saves) ? data.saves : [];
 
         const cntEl = document.getElementById('onlineCount');
         if (cntEl) cntEl.textContent = String(online.length);
         const savesCntEl = document.getElementById('savesCount');
-        if (savesCntEl) savesCntEl.textContent = String(saves.length);
+        if (savesCntEl) savesCntEl.textContent = String(cachedSaves.length);
         const timeEl = document.getElementById('serverTime');
         if (timeEl && data.server_time) timeEl.textContent = data.server_time;
 
@@ -175,38 +253,11 @@
               `).join('')
             : '<span class="online-empty">Сейчас никого нет онлайн</span>';
         }
-
-        const logsBody = document.getElementById('logsBody');
-        if (logsBody) {
-          logsBody.innerHTML = logs.length
-            ? logs.map(l => `
-                <tr>
-                  <td>${esc(l.id)}</td>
-                  <td><strong>${esc(l.user_name)}</strong></td>
-                  <td><span class="ev-badge ${l.event_type === 'Авторизация' ? 'ev-auth' : 'ev-visit'}">${esc(l.event_type || 'Авторизация')}</span></td>
-                  <td class="mod-text">${esc(l.module_name || '—')}</td>
-                  <td class="time-text">${esc(l.login_time)}</td>
-                </tr>
-              `).join('')
-            : '<tr><td colspan="5" style="text-align:center; color:#64748b;">Нет записей</td></tr>';
-        }
-
-        const savesBody = document.getElementById('savesBody');
-        if (savesBody) {
-          savesBody.innerHTML = saves.length
-            ? saves.map(s => `
-                <tr>
-                  <td>${esc(s.id)}</td>
-                  <td><strong>${esc(s.user_name)}</strong></td>
-                  <td><span class="ev-badge ev-save">${esc(s.module_name)}</span></td>
-                  <td class="mod-text">${esc(s.details || '—')}</td>
-                  <td class="time-text">${esc(s.saved_at)}</td>
-                </tr>
-              `).join('')
-            : '<tr><td colspan="5" style="text-align:center; color:#64748b;">Сохранений пока не зафиксировано</td></tr>';
-        }
+        renderFilteredTables();
       } catch (_) {}
     }
+
+    renderFilteredTables();
 
     // Обновляем каждые 30 секунд, пока открыта вкладка журнала
     setInterval(() => {

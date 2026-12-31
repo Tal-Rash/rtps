@@ -597,6 +597,42 @@ def _get_recent_save_logs(limit: int = 150) -> list[dict]:
     return saves
 
 
+@app.get("/api/backup-db")
+async def api_backup_db(request: Request):
+    """Формирует и отдаёт администратору актуальный ZIP-бэкап баз данных (common_database.db и web_users.db)."""
+    session = get_current_session(request)
+    if not session or (session["role"] != "admin" and "admin" not in session["modules"]):
+        return Response(content='{"error":"Forbidden"}', status_code=403, media_type="application/json")
+
+    import io
+    import tempfile
+    import zipfile
+
+    ts = msk_now().strftime("%Y-%m-%d_%H-%M")
+    buf = io.BytesIO()
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for db_src in (COMMON_DB_FILE, DB_FILE):
+                if not db_src.exists():
+                    continue
+                tmp_copy = tmp_path / db_src.name
+                # Безопасное копирование через встроенный механизм SQLite backup (без блокировок и битых транзакций)
+                with sqlite3.connect(db_src) as src_conn, sqlite3.connect(tmp_copy) as dst_conn:
+                    src_conn.backup(dst_conn)
+                zf.write(tmp_copy, arcname=db_src.name)
+
+    filename = f"rtps_backup_{ts}.zip"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @app.get("/api/online-status")
 async def api_online_status(request: Request):
     """Возвращает текущий список онлайн-пользователей, журнал входов и аудит сохранений (только для администратора)."""

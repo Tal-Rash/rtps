@@ -219,7 +219,13 @@ async def api_get_state(request: Request, year: int, month: int):
     session = get_current_session_fastapi(request)
     if not get_mod_role_fastapi(session, "tabel"):
         return json_response({"error": "Unauthorized"}, 401)
-    return json_response(load_state(year, month))
+    state_data = load_state(year, month)
+    try:
+        from rtps_common import get_module_version
+        state_data["_state_version"] = get_module_version(f"tabel:{year}:{month}").get("version", 0)
+    except Exception:
+        pass
+    return json_response(state_data)
 
 
 @app.post("/api/state")
@@ -243,8 +249,36 @@ async def api_save_state(request: Request):
         except Exception as exc:
             return json_response({"error": f"Некорректный JSON в теле запроса: {exc}"}, 400)
 
+        # Проверка версии от одновременной перезаписи двумя редакторами
+        ver_key = f"tabel:{payload.get('year', '')}:{payload.get('month', '')}"
+        new_ver = None
+        try:
+            from rtps_common import check_and_bump_module_version, session_user_name
+            exp_raw = payload.get("_expected_version")
+            exp_ver = int(exp_raw) if exp_raw is not None and str(exp_raw).strip() != "" else None
+            force_save = bool(payload.get("_force_save"))
+            ok_ver, ver_info = check_and_bump_module_version(
+                ver_key, exp_ver, force=force_save, user_name=session_user_name(session)
+            )
+            if not ok_ver:
+                return json_response(
+                    {
+                        "conflict": True,
+                        "error": f"Табель уже обновил {ver_info.get('updated_by') or 'другой пользователь'} ({ver_info.get('updated_at') or ''})",
+                        "updated_by": ver_info.get("updated_by", ""),
+                        "updated_at": ver_info.get("updated_at", ""),
+                        "server_version": ver_info.get("version", 0),
+                    },
+                    409,
+                )
+            new_ver = ver_info.get("version")
+        except Exception:
+            pass
+
         # Выполняем сохранение в SQLite в пуле потоков для максимальной отзывчивости
         result = await asyncio.to_thread(save_state, payload)
+        if isinstance(result, dict) and new_ver is not None:
+            result["_state_version"] = new_ver
         try:
             from rtps_common import log_save_event, session_user_name
             log_save_event(session_user_name(session), "Табель учета", f"{payload.get('month', '')}.{payload.get('year', '')}")

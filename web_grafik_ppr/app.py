@@ -279,7 +279,13 @@ def home_route(request: Request, year: int = None):
     can_edit = mod_role in ("edit", "editor", "admin") if AUTH_ENABLED else True
     can_edit_tu28_extra = mod_role in ("edit", "editor", "admin", "view_tu28") if AUTH_ENABLED else True
 
-    html_content = render_page(load_state(year), can_edit, user, can_edit_tu28_extra)
+    state_data = load_state(year)
+    try:
+        from rtps_common import get_module_version
+        state_data["_state_version"] = get_module_version(f"grafik_ppr:{year}").get("version", 0)
+    except Exception:
+        pass
+    html_content = render_page(state_data, can_edit, user, can_edit_tu28_extra)
     response = HTMLResponse(content=html_content)
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
@@ -308,7 +314,13 @@ def logout_route():
 def get_state(year: int = None):
     if year is None:
         year = dt.date.today().year
-    return json_response(load_state(year))
+    state_data = load_state(year)
+    try:
+        from rtps_common import get_module_version
+        state_data["_state_version"] = get_module_version(f"grafik_ppr:{year}").get("version", 0)
+    except Exception:
+        pass
+    return json_response(state_data)
 
 
 @app.post("/api/state")
@@ -334,10 +346,38 @@ async def post_state(request: Request):
     
     # Для быстрого сохранения не читаем заново всю БД, а для импорта возвращаем полное состояние
     is_import = request.url.path.endswith("/import")
+    yr_key = int(payload.get("year") or dt.date.today().year)
+    new_ver = None
+    if not is_import:
+        try:
+            from rtps_common import check_and_bump_module_version, session_user_name
+            exp_raw = payload.get("_expected_version")
+            exp_ver = int(exp_raw) if exp_raw is not None and str(exp_raw).strip() != "" else None
+            force_save = bool(payload.get("_force_save"))
+            ok_ver, ver_info = check_and_bump_module_version(
+                f"grafik_ppr:{yr_key}", exp_ver, force=force_save, user_name=session_user_name(session)
+            )
+            if not ok_ver:
+                return json_response(
+                    {
+                        "conflict": True,
+                        "error": f"Данные уже обновил {ver_info.get('updated_by') or 'другой пользователь'} ({ver_info.get('updated_at') or ''})",
+                        "updated_by": ver_info.get("updated_by", ""),
+                        "updated_at": ver_info.get("updated_at", ""),
+                        "server_version": ver_info.get("version", 0),
+                    },
+                    status_code=409,
+                )
+            new_ver = ver_info.get("version")
+        except Exception:
+            pass
     try:
         saved = await asyncio.to_thread(save_state, payload, return_loaded=is_import)
     except Exception as exc:
         return json_response({"error": str(exc)}, status_code=400)
+
+    if isinstance(saved, dict) and new_ver is not None:
+        saved["_state_version"] = new_ver
 
     # Фиксируем сохранение в общем журнале аудита
     try:

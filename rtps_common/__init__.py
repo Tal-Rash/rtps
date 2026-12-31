@@ -134,3 +134,87 @@ def log_save_event(user_name: str, module_name: str, details: str = "", users_db
     except Exception:
         # Ошибка аудита не должна прерывать основное сохранение данных
         pass
+
+
+def get_module_version(module_key: str, users_db: Path | None = None) -> dict:
+    """Возвращает текущую версию данных модуля (для защиты от одновременной перезаписи)."""
+    db_path = users_db or _USERS_DB_DEFAULT
+    if not db_path.parent.exists():
+        return {"version": 0, "updated_by": "", "updated_at": ""}
+    try:
+        with sqlite3.connect(db_path, timeout=5) as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS module_versions (
+                    module_key TEXT PRIMARY KEY,
+                    version INTEGER NOT NULL DEFAULT 0,
+                    updated_by TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL DEFAULT ''
+                )
+                """
+            )
+            row = conn.execute(
+                "SELECT version, updated_by, updated_at FROM module_versions WHERE module_key=?",
+                (str(module_key),),
+            ).fetchone()
+            if row:
+                return {"version": int(row[0] or 0), "updated_by": str(row[1] or ""), "updated_at": str(row[2] or "")}
+    except Exception:
+        pass
+    return {"version": 0, "updated_by": "", "updated_at": ""}
+
+
+def check_and_bump_module_version(
+    module_key: str,
+    expected_version: int | None,
+    force: bool = False,
+    user_name: str = "",
+    users_db: Path | None = None,
+) -> tuple[bool, dict]:
+    """
+    Проверяет, не изменил ли данные другой редактор, и при успехе увеличивает номер версии.
+    Возвращает (ok, info). При конфликте ok=False, а info содержит кто и когда сохранил.
+    """
+    db_path = users_db or _USERS_DB_DEFAULT
+    if not db_path.parent.exists():
+        return True, {"version": (expected_version or 0) + 1, "updated_by": user_name, "updated_at": ""}
+    try:
+        now_str = dt.datetime.now(_MSK_TZ).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S")
+        with sqlite3.connect(db_path, timeout=5) as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS module_versions (
+                    module_key TEXT PRIMARY KEY,
+                    version INTEGER NOT NULL DEFAULT 0,
+                    updated_by TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL DEFAULT ''
+                )
+                """
+            )
+            row = conn.execute(
+                "SELECT version, updated_by, updated_at FROM module_versions WHERE module_key=?",
+                (str(module_key),),
+            ).fetchone()
+            cur_ver = int(row[0] or 0) if row else 0
+            cur_by = str(row[1] or "") if row else ""
+            cur_at = str(row[2] or "") if row else ""
+
+            if expected_version is not None and not force and cur_ver > int(expected_version):
+                return False, {"version": cur_ver, "updated_by": cur_by, "updated_at": cur_at}
+
+            next_ver = cur_ver + 1
+            clean_user = str(user_name or "").strip() or "Редактор"
+            conn.execute(
+                """
+                INSERT INTO module_versions (module_key, version, updated_by, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(module_key) DO UPDATE SET
+                    version = excluded.version,
+                    updated_by = excluded.updated_by,
+                    updated_at = excluded.updated_at
+                """,
+                (str(module_key), next_ver, clean_user, now_str),
+            )
+            return True, {"version": next_ver, "updated_by": clean_user, "updated_at": now_str}
+    except Exception:
+        return True, {"version": (expected_version or 0) + 1, "updated_by": user_name, "updated_at": ""}

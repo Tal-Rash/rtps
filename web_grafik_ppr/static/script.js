@@ -3566,6 +3566,8 @@ async function saveState(options = {}){
   const t0 = performance.now();
   // Исключаем тяжёлую сводку repair_summary (>230 КБ), так как сервер её не сохраняет
   const { repair_summary, ...savePayload } = appState;
+  if (appState._state_version !== undefined) savePayload._expected_version = appState._state_version;
+  if (options.forceSave) savePayload._force_save = true;
   const jsonPayload = JSON.stringify(savePayload);
 
   let bodyToSend = jsonPayload;
@@ -3593,6 +3595,26 @@ async function saveState(options = {}){
     const tFetch = performance.now();
     const netElapsed = ((tFetch - tPayload) / 1000).toFixed(1);
     if (!res.ok) {
+      // Обработка конфликта версий (HTTP 409): другой редактор уже сохранил данные
+      if (res.status === 409 && !options.forceSave) {
+        const conflict = await res.json().catch(() => ({}));
+        const who = conflict.updated_by || 'другой пользователь';
+        const when = conflict.updated_at ? ` (${conflict.updated_at} МСК)` : '';
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.classList.remove('save-saving');
+          saveBtn.textContent = 'Сохранить';
+          updateSaveButtonState();
+        }
+        const overwrite = confirm(
+          `⚠️ Конфликт сохранения!\n\nДанные за этот год уже обновил ${who}${when}.\n\n` +
+          `Нажмите «ОК», чтобы ПЕРЕЗАПИСАТЬ их вашими правками, или «Отмена», чтобы отменить сохранение (затем обновите страницу).`
+        );
+        if (overwrite) {
+          return await saveState({ ...options, forceSave: true });
+        }
+        return;
+      }
       if (saveBtn) {
         saveBtn.disabled = false;
         saveBtn.classList.remove('save-saving');
@@ -3611,6 +3633,8 @@ async function saveState(options = {}){
     const data = await res.json();
     if (data && data.months) {
       appState = data;
+    } else if (data && data._state_version !== undefined) {
+      appState._state_version = data._state_version;
     }
     savedAppState = cloneState(savePayload);
     savedMonthsState = cloneState(appState.months);

@@ -247,6 +247,10 @@ async function loadState() {
     renderMonthButtons();
     updateMonthNormInfo();
     renderTable();
+    const resData = await res.json().catch(() => null);
+    if (resData && resData._state_version !== undefined) {
+      appState._state_version = resData._state_version;
+    }
     savedState = cloneState(appState);
     canceledState = null;
     markDirty(false);
@@ -622,7 +626,7 @@ function vacEdited(tabNum, c, el) {
   markDirty(true);
 }
 
-async function saveState() {
+async function saveState(options = {}) {
   if (!CAN_EDIT) return;
   const btn = document.getElementById("saveBtn");
   if (btn) {
@@ -672,6 +676,8 @@ async function saveState() {
       ts_norms_data: arrNorms,
       month_hint: appState.month_hint || ""
     };
+    if (appState._state_version !== undefined) payload._expected_version = appState._state_version;
+    if (options && options.forceSave) payload._force_save = true;
     
     const jsonPayload = JSON.stringify(payload);
     let bodyToSend = jsonPayload;
@@ -700,6 +706,24 @@ async function saveState() {
     const netElapsed = ((tFetch - tPayload) / 1000).toFixed(1);
 
     if (!res.ok) {
+      // Обработка конфликта версий (HTTP 409): другой редактор уже сохранил табель
+      if (res.status === 409 && !(options && options.forceSave)) {
+        const conflict = await res.json().catch(() => ({}));
+        const who = conflict.updated_by || 'другой пользователь';
+        const when = conflict.updated_at ? ` (${conflict.updated_at} МСК)` : '';
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Сохранить";
+        }
+        const overwrite = confirm(
+          `⚠️ Конфликт сохранения!\n\nТабель за этот месяц уже обновил ${who}${when}.\n\n` +
+          `Нажмите «ОК», чтобы ПЕРЕЗАПИСАТЬ его правками из вашего окна, или «Отмена», чтобы не затирать (затем обновите страницу).`
+        );
+        if (overwrite) {
+          return await saveState({ ...options, forceSave: true });
+        }
+        return;
+      }
       let errMsg = `Save failed (HTTP ${res.status})`;
       try {
         const text = await res.text();
@@ -723,6 +747,10 @@ async function saveState() {
       throw new Error(errMsg);
     }
 
+    const resData = await res.json().catch(() => null);
+    if (resData && resData._state_version !== undefined) {
+      appState._state_version = resData._state_version;
+    }
     savedState = cloneState(appState);
     canceledState = null;
     markDirty(false);
