@@ -97,11 +97,17 @@
     .badge {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 8px;
-      padding: 10px 14px;
-      border-radius: 8px;
+      height: 40px;
+      padding: 0 14px;
+      box-sizing: border-box;
+      border-radius: 10px;
       background: var(--soft);
       color: #1d4ed8;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1;
       font-weight: 700;
       text-decoration: none;
       border: 1px solid #cfe0ff;
@@ -1108,7 +1114,7 @@
       .hero { flex-direction: column; align-items: stretch; gap: 12px; }
       .top-right { align-items: stretch; }
       .top-right > div:first-child { justify-content: flex-start !important; gap: 6px !important; }
-      .badge { font-size: 12px; padding: 6px 10px; }
+      .badge { height: 34px; font-size: 12px; padding: 0 10px; }
       .quick-search-row-bar { flex-direction: column; }
       .loco-bar-btn { justify-content: center; padding: 10px 14px; }
       .quick-search-kbd { display: none; }
