@@ -1365,6 +1365,140 @@ function handleRepairScheduleDateBlur(el){
   }, 0);
 }
 
+// Собирает выполненные ремонты (ТР1–КР) из месячного графика ППР и сводки по всем годам
+function collectMonthlyBigFactRepairs(){
+  const targetCodes = new Set(['ТР1', 'ТР2', 'ТР3', 'СР', 'КР']);
+  const byNumber = new Map();
+
+  const addFact = (num, code, dateObj) => {
+    const cleanNum = String(num || '').trim();
+    const cleanCode = normalizeRepairCode(code || '');
+    if (!cleanNum || !targetCodes.has(cleanCode) || !(dateObj instanceof Date) || Number.isNaN(dateObj.getTime())) return;
+    let list = byNumber.get(cleanNum);
+    if (!list) {
+      list = [];
+      byNumber.set(cleanNum, list);
+    }
+    list.push({ code: cleanCode, date: new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()) });
+  };
+
+  // 1. Все сохранённые годы из repair_summary.months
+  const summaryRows = appState?.repair_summary?.months?.rows;
+  if (Array.isArray(summaryRows)) {
+    summaryRows.forEach((r) => {
+      const code = normalizeRepairCode(r?.repairCode || r?.repair_code || '');
+      if (!targetCodes.has(code)) return;
+      const d = parseRepairDate(r?.repairDateTo || r?.repairDate || r?.repairDateFrom || '');
+      addFact(r?.number, code, d);
+    });
+  }
+
+  // 2. Текущие (включая ещё не сохранённые) строки из appState.months
+  const yearNum = Number(appState?.year || new Date().getFullYear());
+  (appState?.months || []).forEach((mObj, mIdx) => {
+    const monthNum = Number(mObj?.month || (mIdx + 1));
+    const daysCount = Number(mObj?.days || 31);
+    (mObj?.fact || []).forEach((row) => {
+      if (!row || row.excluded) return;
+      const cells = row.cells || [];
+      const num = String(cells[2] || '').trim();
+      if (!num) return;
+      let prevCode = '';
+      let lastDay = 0;
+      const flush = (c, d) => {
+        if (!c || !d) return;
+        addFact(num, c, new Date(yearNum, monthNum - 1, d));
+      };
+      for (let d = 1; d <= daysCount; d += 1) {
+        const code = normalizeRepairCode(cells[d + 3] || '');
+        if (targetCodes.has(code)) {
+          if (code !== prevCode && prevCode) flush(prevCode, lastDay);
+          prevCode = code;
+          lastDay = d;
+        } else if (prevCode) {
+          flush(prevCode, lastDay);
+          prevCode = '';
+          lastDay = 0;
+        }
+      }
+      if (prevCode) flush(prevCode, lastDay);
+    });
+  });
+
+  // Сортируем по дате и объединяем близкие фрагменты одного ремонта (например, переход через границу месяца <= 15 дн.)
+  const merged = new Map();
+  byNumber.forEach((list, num) => {
+    list.sort((a, b) => a.date - b.date);
+    const out = [];
+    list.forEach((item) => {
+      const prev = out[out.length - 1];
+      if (prev && prev.code === item.code && Math.abs(item.date - prev.date) <= 15 * 86400000) {
+        if (item.date > prev.date) prev.date = item.date;
+      } else {
+        out.push({ code: item.code, date: item.date });
+      }
+    });
+    merged.set(num, out);
+  });
+  return merged;
+}
+
+// Автоматически подтягивает выполненные ТР1–КР из месячного графика в пустые ячейки «Графика ремонтов»
+function syncRepairScheduleFactsFromMonths(){
+  if (!CAN_EDIT) return;
+  const schedule = normalizeRepairSchedule();
+  const columns = schedule.columns || [];
+  const objects = schedule.objects || [];
+  const factsByNum = collectMonthlyBigFactRepairs();
+  const filledLog = [];
+
+  objects.forEach((row) => {
+    const num = String(row?.number || '').trim();
+    const ser = String(row?.series || '').trim();
+    if (!num) return;
+    const candidates = factsByNum.get(num) || [];
+    if (!candidates.length) return;
+
+    // Определяем последнюю уже заполненную фактическую точку цикла
+    let lastFactIdx = -1;
+    let lastFactDate = parseRepairDate(row.kr?.fact || '');
+    if (lastFactDate) lastFactIdx = -1;
+    columns.forEach((_, cidx) => {
+      const fdt = parseRepairDate(row.fact?.[cidx] || '');
+      if (fdt) {
+        lastFactIdx = cidx;
+        lastFactDate = fdt;
+      }
+    });
+
+    // Подставляем новые факты строго после последней фактической даты (не перезаписывая существующие)
+    candidates.forEach((cand) => {
+      if (lastFactDate && (cand.date - lastFactDate) <= 15 * 86400000) return;
+      for (let cidx = lastFactIdx + 1; cidx < columns.length; cidx += 1) {
+        if (parseRepairDate(row.fact?.[cidx] || '')) continue;
+        const colCode = normalizeRepairCode(columns[cidx]?.code || '');
+        if (colCode === cand.code) {
+          const formatted = formatRepairDate(cand.date);
+          row.fact[cidx] = formatted;
+          lastFactIdx = cidx;
+          lastFactDate = cand.date;
+          filledLog.push(`${ser ? ser + ' ' : ''}${num}: ${cand.code} → ${formatted}`);
+          break;
+        }
+      }
+    });
+  });
+
+  if (!filledLog.length) {
+    alert('Новых выполненных ремонтов (ТР1–КР) в месячном графике для подстановки не найдено.');
+    return;
+  }
+  updateRepairScheduleDerivedValues();
+  markDirty(true);
+  rerenderRepairSchedulePreservingView();
+  alert(`Подтянуто фактов из месячного графика: ${filledLog.length}\n\n${filledLog.join('\n')}\n\nПроверьте даты и нажмите «Сохранить».`);
+}
+
 function repairScheduleCell(path, value, cls='cell', gridRow=null, gridCol=null){
   const ro = CAN_EDIT ? '' : 'readonly';
   const derivedRo = String(path || '').includes('.plan.') ? 'readonly' : '';
@@ -1479,6 +1613,7 @@ function renderRepairSchedule(){
         </div>
       </div>
       <div class="row-actions">
+        <button type="button" ${CAN_EDIT ? '' : 'disabled'} onclick="syncRepairScheduleFactsFromMonths()" title="Подтянуть выполненные ТР1–КР из месячного графика в пустые ячейки Факт">Подтянуть факт</button>
         <button type="button" class="${repairScheduleHidePast ? 'primary' : ''}" onclick="toggleRepairScheduleHidePast()">${esc(hidePastLabel)}</button>
         <button type="button" ${CAN_EDIT ? '' : 'disabled'} onclick="openRepairSchedulePeriodicity()">Периодичность</button>
       </div>
