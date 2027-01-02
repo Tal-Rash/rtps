@@ -3496,20 +3496,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const endYear = historyEndYearSelect && historyEndYearSelect.value ? parseInt(historyEndYearSelect.value) : (years[years.length - 1] || 2026);
         const periodText = startYear === endYear ? `${startYear}` : `${startYear}–${endYear}`;
 
-        // Генерация строки заголовков с динамическим периодом
+        // Генерация строки заголовков с динамическим периодом (сбалансированные ширины без обрезки)
         let headerHtml = `
-            <th class="col-sticky-1" style="width: 240px; min-width: 240px; position: sticky; left: 0; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 12px; text-align: left;">Сотрудник</th>
-            <th class="col-sticky-2" style="width: 64px; min-width: 64px; position: sticky; left: 240px; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 4px; text-align: center;">Норма</th>
-            <th style="min-width: 112px; padding: 8px 6px; text-align: center; background: #ffebee; color: #c62828; border-bottom: 2px solid #ef9a9a; font-weight: 700;">Лето (${periodText})</th>
-            <th style="min-width: 112px; padding: 8px 6px; text-align: center; background: #e1f5fe; color: #0277bd; border-bottom: 2px solid #81d4fa; font-weight: 700;">Зима (${periodText})</th>
-            <th style="min-width: 108px; padding: 8px 6px; text-align: center; background: #f1f5f9; color: #475569; border-bottom: 2px solid #cbd5e1; font-weight: 700;">Демисезон</th>
-            <th style="min-width: 122px; padding: 8px 6px; text-align: center; background: #f8fafc; color: #1e293b; border-bottom: 2px solid #cbd5e1; border-right: 2px solid #cbd5e1; font-weight: 700;" title="Справедливая рекомендация с учётом доли летних/зимних дней и давности последних отпусков">Рекомендация</th>
+            <th class="col-sticky-1" style="width: 195px; min-width: 185px; max-width: 205px; position: sticky; left: 0; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 10px; text-align: left;">Сотрудник</th>
+            <th class="col-sticky-2" style="width: 48px; min-width: 48px; max-width: 52px; position: sticky; left: 195px; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 4px; text-align: center;">Норма</th>
+            <th style="width: 82px; min-width: 82px; padding: 6px 4px; text-align: center; background: #ffebee; color: #c62828; border-bottom: 2px solid #ef9a9a; font-weight: 700; font-size: 0.82rem;">Лето<div style="font-weight:500; font-size:0.72rem;">${periodText}</div></th>
+            <th style="width: 82px; min-width: 82px; padding: 6px 4px; text-align: center; background: #e1f5fe; color: #0277bd; border-bottom: 2px solid #81d4fa; font-weight: 700; font-size: 0.82rem;">Зима<div style="font-weight:500; font-size:0.72rem;">${periodText}</div></th>
+            <th style="width: 82px; min-width: 82px; padding: 6px 4px; text-align: center; background: #f1f5f9; color: #475569; border-bottom: 2px solid #cbd5e1; font-weight: 700; font-size: 0.82rem;">Деми-<br>сезон</th>
+            <th style="width: 96px; min-width: 96px; padding: 6px 4px; text-align: center; background: #f8fafc; color: #1e293b; border-bottom: 2px solid #cbd5e1; border-right: 2px solid #cbd5e1; font-weight: 700; font-size: 0.82rem;" title="Справедливая рекомендация с учётом правила «лето раз в 3 года» и баланса дней">Рекомен-<br>дация</th>
         `;
 
         years.forEach(y => {
             const isHighlight = y >= startYear && y <= endYear;
             const bgStyle = isHighlight ? 'background: #e2e8f0; border-bottom: 2px solid #94a3b8;' : 'background: #f1f5f9; border-bottom: 2px solid #cbd5e1;';
-            headerHtml += `<th style="min-width: 68px; padding: 8px 4px; text-align: center; ${bgStyle} font-weight: 700;">${y}</th>`;
+            headerHtml += `<th style="width: 64px; min-width: 64px; padding: 8px 3px; text-align: center; ${bgStyle} font-weight: 700; font-size: 0.84rem;">${y}</th>`;
         });
         historyHeaderRow.innerHTML = headerHtml;
 
@@ -3639,35 +3639,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
             bodyHtml += `<tr style="${rowStyle}">`;
             bodyHtml += `
-                <td class="col-sticky-1" style="position: sticky; left: 0; ${cellBg} z-index: 5; border-right: 2px solid #cbd5e1; padding: 8px 12px; font-weight: 500;">
-                    <div style="font-weight: 600; color: ${isExcluded ? '#64748b' : '#1e293b'}; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;">
+                <td class="col-sticky-1" style="width: 195px; min-width: 185px; max-width: 205px; position: sticky; left: 0; ${cellBg} z-index: 5; border-right: 2px solid #cbd5e1; padding: 7px 10px; font-weight: 500; overflow: hidden;">
+                    <div style="font-weight: 600; color: ${isExcluded ? '#64748b' : '#1e293b'}; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 0.88rem;">
                         <span>${empName}</span>
-                        ${isExcluded ? `<span style="font-size: 0.72rem; background: #fee2e2; color: #b91c1c; padding: 1px 6px; border-radius: 4px; font-weight: 600;">Уволен${excDate && excDate !== 'Архив' ? ' ' + excDate : ''}</span>` : ''}
+                        ${isExcluded ? `<span style="font-size: 0.68rem; background: #fee2e2; color: #b91c1c; padding: 1px 5px; border-radius: 4px; font-weight: 600;">Уволен${excDate && excDate !== 'Архив' ? ' ' + excDate : ''}</span>` : ''}
                     </div>
-                    <div style="font-size: 0.78rem; color: #64748b;">${empPos}</div>
+                    <div style="font-size: 0.74rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(emp.position || '')}">${empPos}</div>
                 </td>
-                <td class="col-sticky-2" style="position: sticky; left: 240px; ${cellBg} z-index: 5; border-right: 2px solid #cbd5e1; text-align: center; font-weight: 600; color: #334155;">
+                <td class="col-sticky-2" style="width: 48px; min-width: 48px; max-width: 52px; position: sticky; left: 195px; ${cellBg} z-index: 5; border-right: 2px solid #cbd5e1; text-align: center; font-weight: 600; color: #334155; padding: 6px 4px;">
                     ${vDays}
                 </td>
-                <td style="text-align: center; background: #fff5f5; border-right: 1px solid #fee2e2; padding: 6px 8px;" title="Летних дней за ${periodText}: ${sDays} дн. (${fmtTimes(sCnt)}, ${sPct}%)">
+                <td style="text-align: center; background: #fff5f5; border-right: 1px solid #fee2e2; padding: 6px 4px; white-space: nowrap;" title="Летних дней за ${periodText}: ${sDays} дн. (${fmtTimes(sCnt)}, ${sPct}%)">
                     ${sDays > 0 || sCnt > 0
-                        ? `<div style="font-weight: 700; color: #b71c1c; font-size: 0.92rem; line-height: 1.2;">${sDays} дн.</div>
-                           <div style="font-size: 0.76rem; color: #991b1b; opacity: 0.85; margin-top: 2px; white-space: nowrap;">${fmtTimes(sCnt)} · ${sPct}%</div>`
+                        ? `<div style="font-weight: 700; color: #b71c1c; font-size: 0.88rem; line-height: 1.2;">${sDays} дн.</div>
+                           <div style="font-size: 0.73rem; color: #991b1b; opacity: 0.85; margin-top: 2px;">${sCnt}р · ${sPct}%</div>`
                         : '<span style="color:#cbd5e1;">—</span>'}
                 </td>
-                <td style="text-align: center; background: #f0f9ff; border-right: 1px solid #e0f2fe; padding: 6px 8px;" title="Зимних дней за ${periodText}: ${wDays} дн. (${fmtTimes(wCnt)}, ${wPct}%)">
+                <td style="text-align: center; background: #f0f9ff; border-right: 1px solid #e0f2fe; padding: 6px 4px; white-space: nowrap;" title="Зимних дней за ${periodText}: ${wDays} дн. (${fmtTimes(wCnt)}, ${wPct}%)">
                     ${wDays > 0 || wCnt > 0
-                        ? `<div style="font-weight: 700; color: #0369a1; font-size: 0.92rem; line-height: 1.2;">${wDays} дн.</div>
-                           <div style="font-size: 0.76rem; color: #075985; opacity: 0.85; margin-top: 2px; white-space: nowrap;">${fmtTimes(wCnt)} · ${wPct}%</div>`
+                        ? `<div style="font-weight: 700; color: #0369a1; font-size: 0.88rem; line-height: 1.2;">${wDays} дн.</div>
+                           <div style="font-size: 0.73rem; color: #075985; opacity: 0.85; margin-top: 2px;">${wCnt}р · ${wPct}%</div>`
                         : '<span style="color:#cbd5e1;">—</span>'}
                 </td>
-                <td style="text-align: center; background: #fafafa; border-right: 1px solid #e2e8f0; padding: 6px 8px;" title="Демисезонных дней за ${periodText}: ${oDays} дн. (${fmtTimes(oCnt)}, ${oPct}%)">
+                <td style="text-align: center; background: #fafafa; border-right: 1px solid #e2e8f0; padding: 6px 4px; white-space: nowrap;" title="Демисезонных дней за ${periodText}: ${oDays} дн. (${fmtTimes(oCnt)}, ${oPct}%)">
                     ${oDays > 0 || oCnt > 0
-                        ? `<div style="font-weight: 700; color: #334155; font-size: 0.92rem; line-height: 1.2;">${oDays} дн.</div>
-                           <div style="font-size: 0.76rem; color: #64748b; margin-top: 2px; white-space: nowrap;">${fmtTimes(oCnt)} · ${oPct}%</div>`
+                        ? `<div style="font-weight: 700; color: #334155; font-size: 0.88rem; line-height: 1.2;">${oDays} дн.</div>
+                           <div style="font-size: 0.73rem; color: #64748b; margin-top: 2px;">${oCnt}р · ${oPct}%</div>`
                         : '<span style="color:#cbd5e1;">—</span>'}
                 </td>
-                <td style="text-align: center; background: #ffffff; border-right: 2px solid #cbd5e1; padding: 6px 6px;" title="${escapeHtml(
+                <td style="text-align: center; background: #ffffff; border-right: 2px solid #cbd5e1; padding: 6px 4px; white-space: nowrap;" title="${escapeHtml(
                     stats.worked_years > 0
                         ? `Балл на лето: ${stats.summer_score} · Балл на зиму: ${stats.winter_score}\n` +
                           `Последнее лето: ${stats.last_summer_year || 'не было'} · Последняя зима: ${stats.last_winter_year || 'не было'}`
@@ -3675,23 +3675,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 )}">
                     ${(() => {
                         const rankBadge = (sortBy === 'priority_summer' || sortBy === 'priority_winter')
-                            ? `<span style="font-size: 0.72rem; font-weight: 800; color: #64748b; margin-right: 4px;">#${empIdx + 1}</span>`
+                            ? `<span style="font-size: 0.72rem; font-weight: 800; color: #64748b; margin-right: 3px;">#${empIdx + 1}</span>`
                             : '';
                         if (stats.rec_type === 'summer') {
                             const subTxt = stats.needs_summer_by_3yr
-                                ? `${stats.years_since_summer} г. без лета`
-                                : (stats.last_summer_year ? 'лето: ' + stats.last_summer_year : 'без лета');
-                            return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #b71c1c; font-weight: 700; font-size: 0.82rem;">Приоритет: Лето</span></div>` +
-                                   `<div style="font-size: 0.72rem; color: ${stats.needs_summer_by_3yr ? '#b91c1c; font-weight: 600' : '#64748b'}; margin-top: 1px;">${subTxt}</div>`;
+                                ? `${stats.years_since_summer}г без лета`
+                                : (stats.last_summer_year ? 'лето ' + stats.last_summer_year : 'без лета');
+                            return `<div>${rankBadge}<span style="color: #b71c1c; font-weight: 700; font-size: 0.82rem;">Лето</span></div>` +
+                                   `<div style="font-size: 0.7rem; color: ${stats.needs_summer_by_3yr ? '#b91c1c; font-weight: 600' : '#64748b'}; margin-top: 1px;">${subTxt}</div>`;
                         }
                         if (stats.rec_type === 'winter') {
-                            return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #0369a1; font-weight: 700; font-size: 0.82rem;">Можно: Зима</span></div>` +
-                                   `<div style="font-size: 0.72rem; color: #64748b; margin-top: 1px;">${stats.last_winter_year ? 'зима: ' + stats.last_winter_year : 'без зимы'}</div>`;
+                            return `<div>${rankBadge}<span style="color: #0369a1; font-weight: 700; font-size: 0.82rem;">Зима</span></div>` +
+                                   `<div style="font-size: 0.7rem; color: #64748b; margin-top: 1px;">${stats.last_winter_year ? 'зима ' + stats.last_winter_year : 'без зимы'}</div>`;
                         }
                         if (stats.rec_type === 'balanced') {
-                            return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #15803d; font-weight: 600; font-size: 0.82rem;">Баланс</span></div>`;
+                            return `<div>${rankBadge}<span style="color: #15803d; font-weight: 600; font-size: 0.82rem;">Баланс</span></div>`;
                         }
-                        return `<span style="color: #94a3b8; font-size: 0.78rem;">Нет истории</span>`;
+                        return `<span style="color: #94a3b8; font-size: 0.75rem;">Нет данных</span>`;
                     })()}
                 </td>
             `;
@@ -3704,7 +3704,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             years.forEach(y => {
                 const yearItems = history[String(y)] || [];
-                bodyHtml += `<td style="padding: 4px; text-align: center; vertical-align: middle; min-width: 68px; border-right: 1px solid #f1f5f9;">`;
+                bodyHtml += `<td style="padding: 3px; text-align: center; vertical-align: middle; min-width: 64px; border-right: 1px solid #f1f5f9;">`;
 
                 if (yearItems.length === 0) {
                     bodyHtml += `<span style="color: #cbd5e1; font-size: 0.8rem;">—</span>`;
