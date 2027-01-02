@@ -117,6 +117,12 @@ async function loadData() {
     const data = await res.json();
     jacksItems = Array.isArray(data.jacks) ? data.jacks : [];
     toolsItems = Array.isArray(data.tools) ? data.tools : [];
+    if (data._versions && typeof data._versions === "object") {
+      window.__equipmentVersions = {
+        jacks: data._versions.jacks ?? null,
+        tools: data._versions.tools ?? null,
+      };
+    }
 
     undoStack = [];
     redoStack = [];
@@ -1003,7 +1009,7 @@ function deleteRowByIndex(index, event) {
 /**
  * Сохранение изменений в базу данных
  */
-async function saveData() {
+async function saveData(forceSave = false) {
   if (!window.APP_CONFIG.CAN_EDIT) return;
   const saveBtn = document.getElementById("saveBtn");
   if (saveBtn) {
@@ -1014,16 +1020,48 @@ async function saveData() {
   try {
     const endpoint = currentTab === "jacks" ? "/api/jacks" : "/api/tools";
     const items = getCurrentItems();
+    const expectedVer = window.__equipmentVersions ? window.__equipmentVersions[currentTab] : undefined;
 
     const res = await fetch(`${window.APP_CONFIG.APP_PREFIX}${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({
+        items,
+        _expected_version: expectedVer,
+        _force_save: !!forceSave,
+      }),
     });
+
+    if (res.status === 409) {
+      let conflictData = {};
+      try { conflictData = await res.json(); } catch {}
+      const who = conflictData.updated_by || "другой пользователь";
+      const when = conflictData.updated_at ? ` (${conflictData.updated_at})` : "";
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Сохранить";
+      }
+      const overwrite = confirm(
+        `Внимание! Журнал был изменён пользователем ${who}${when} пока вы редактировали таблицу.\n\n` +
+        `Нажмите «ОК», чтобы перезаписать его изменения своими, или «Отмена», чтобы обновить страницу.`
+      );
+      if (overwrite) {
+        return await saveData(true);
+      }
+      return;
+    }
 
     if (!res.ok) {
       throw new Error(`Ошибка сервера: ${res.status}`);
     }
+
+    try {
+      const respJson = await res.json();
+      if (respJson && respJson._state_version !== undefined) {
+        if (!window.__equipmentVersions) window.__equipmentVersions = {};
+        window.__equipmentVersions[currentTab] = respJson._state_version;
+      }
+    } catch {}
 
     setUnsavedChanges(false);
     showToast("Журнал успешно сохранён!", "success");

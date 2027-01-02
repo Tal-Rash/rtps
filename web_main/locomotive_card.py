@@ -552,3 +552,87 @@ def get_locomotive_card(number: str, db_path: Path | None = None) -> dict:
         "repairs": repairs_block,
         "alsn": alsn_block,
     }
+
+
+def get_fleet_summary(db_path: Path | None = None) -> dict:
+    """Формирует сводную таблицу состояния всего парка локомотивов (КП, ремонты, АЛСН)."""
+    c_db = db_path or DEFAULT_COMMON_DB
+    today = dt.date.today()
+    locos = list_active_locomotives(c_db)
+    items: list[dict] = []
+
+    kp_overdue = 0
+    kp_upcoming = 0
+    rep_overdue = 0
+    alsn_overdue = 0
+
+    for loco in locos:
+        card = get_locomotive_card(loco["number"], c_db)
+        kp = card.get("kp") or {}
+        rep = card.get("repairs") or {}
+        alsn = card.get("alsn") or {}
+
+        kp_status = kp.get("deadline_status") or "none"
+        if kp_status == "overdue":
+            kp_overdue += 1
+        elif kp_status == "upcoming":
+            kp_upcoming += 1
+
+        # Выбираем ближайший ремонт: приоритет графику ремонтов, иначе ближайший месячный ППР
+        next_rep = rep.get("next_schedule")
+        if not next_rep and rep.get("upcoming_monthly"):
+            next_rep = rep["upcoming_monthly"][0]
+        rep_status = (next_rep or {}).get("status") or "none"
+        if rep_status == "overdue":
+            rep_overdue += 1
+
+        a_over = int(alsn.get("overdue_count") or 0)
+        a_up = int(alsn.get("upcoming_count") or 0)
+        a_tot = len(alsn.get("devices") or [])
+        if a_over > 0:
+            alsn_overdue += 1
+            a_status = "overdue"
+            a_text = f"Просрочено: {a_over} из {a_tot}"
+        elif a_up > 0:
+            a_status = "upcoming"
+            a_text = f"Скоро: {a_up} из {a_tot}"
+        elif a_tot > 0:
+            a_status = "ok"
+            a_text = f"В норме ({a_tot})"
+        else:
+            a_status = "none"
+            a_text = "Нет приборов"
+
+        has_issue = (kp_status in ("overdue", "upcoming")) or (rep_status in ("overdue", "upcoming")) or (a_status in ("overdue", "upcoming"))
+
+        items.append({
+            "number": loco["number"],
+            "series": loco["series"],
+            "label": loco["label"],
+            "inv": loco.get("inv") or "",
+            "is_diesel": bool(loco.get("is_diesel")),
+            "kp_date": kp.get("last_date_str") or "—",
+            "kp_limit": kp.get("limit_date_str") or "",
+            "kp_status": kp_status,
+            "kp_text": kp.get("deadline_text") or "Нет замеров",
+            "rep_code": (next_rep or {}).get("code") or "—",
+            "rep_date": (next_rep or {}).get("date_str") or "",
+            "rep_status": rep_status,
+            "rep_text": (next_rep or {}).get("rel_text") or "Не задан",
+            "alsn_total": a_tot,
+            "alsn_overdue": a_over,
+            "alsn_upcoming": a_up,
+            "alsn_status": a_status,
+            "alsn_text": a_text,
+            "has_issue": has_issue,
+        })
+
+    return {
+        "today_str": today.strftime("%d.%m.%Y"),
+        "total": len(items),
+        "kp_overdue": kp_overdue,
+        "kp_upcoming": kp_upcoming,
+        "repairs_overdue": rep_overdue,
+        "alsn_overdue": alsn_overdue,
+        "items": items,
+    }

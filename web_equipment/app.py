@@ -172,6 +172,15 @@ async def api_state(request: Request):
 
     jacks = await asyncio.to_thread(load_jacks_from_db)
     tools = await asyncio.to_thread(load_tools_from_db)
+    versions = {}
+    try:
+        from rtps_common import get_module_version
+        versions = {
+            "jacks": get_module_version("equipment:jacks")["version"],
+            "tools": get_module_version("equipment:tools")["version"],
+        }
+    except Exception:
+        pass
 
     return {
         "jacks": jacks,
@@ -179,6 +188,7 @@ async def api_state(request: Request):
         "categories": DEFAULT_CATEGORIES,
         "test_types": DEFAULT_TEST_TYPES,
         "today": dt.date.today().strftime("%d.%m.%Y"),
+        "_versions": versions,
     }
 
 
@@ -204,14 +214,46 @@ async def api_save_jacks(request: Request):
     except Exception as exc:
         return JSONResponse({"error": f"Некорректный JSON в теле запроса: {exc}"}, status_code=400)
 
+    # Проверка оптимистичной блокировки (защита от перезаписи чужих правок)
+    ver_info = None
+    try:
+        from rtps_common import check_and_bump_module_version, session_user_name
+        ok_ver, ver_info = check_and_bump_module_version(
+            "equipment:jacks",
+            payload.get("_expected_version"),
+            force=bool(payload.get("_force_save")),
+            user_name=session_user_name(session),
+        )
+        if not ok_ver:
+            return JSONResponse(
+                {
+                    "conflict": True,
+                    "error": "Журнал домкратов был изменён другим пользователем",
+                    "updated_by": ver_info.get("updated_by", ""),
+                    "updated_at": ver_info.get("updated_at", ""),
+                    "server_version": ver_info.get("version", 0),
+                },
+                status_code=409,
+            )
+    except Exception:
+        pass
+
     items = payload.get("items")
     if not isinstance(items, list):
         items = []
 
     await asyncio.to_thread(save_jacks_to_db, items)
+    try:
+        from rtps_common import log_save_event, session_user_name
+        log_save_event(session_user_name(session), "Оборудование", f"Домкраты: {len(items)} шт.")
+    except Exception:
+        pass
     elapsed = time.perf_counter() - t0
     print(f"[SAVE_JACKS] Успешно сохранено {len(items)} домкратов за {elapsed:.3f}с")
-    return {"ok": True, "count": len(items)}
+    resp = {"ok": True, "count": len(items)}
+    if ver_info:
+        resp["_state_version"] = ver_info.get("version", 0)
+    return resp
 
 
 @app.post("/api/tools")
@@ -238,14 +280,46 @@ async def api_save_tools(request: Request):
     except Exception as exc:
         return JSONResponse({"error": f"Некорректный JSON в теле запроса: {exc}"}, status_code=400)
 
+    # Проверка оптимистичной блокировки (защита от перезаписи чужих правок)
+    ver_info = None
+    try:
+        from rtps_common import check_and_bump_module_version, session_user_name
+        ok_ver, ver_info = check_and_bump_module_version(
+            "equipment:tools",
+            payload.get("_expected_version"),
+            force=bool(payload.get("_force_save")),
+            user_name=session_user_name(session),
+        )
+        if not ok_ver:
+            return JSONResponse(
+                {
+                    "conflict": True,
+                    "error": "Журнал оборудования и инструмента был изменён другим пользователем",
+                    "updated_by": ver_info.get("updated_by", ""),
+                    "updated_at": ver_info.get("updated_at", ""),
+                    "server_version": ver_info.get("version", 0),
+                },
+                status_code=409,
+            )
+    except Exception:
+        pass
+
     items = payload.get("items")
     if not isinstance(items, list):
         items = []
 
     await asyncio.to_thread(save_tools_to_db, items)
+    try:
+        from rtps_common import log_save_event, session_user_name
+        log_save_event(session_user_name(session), "Оборудование", f"Инструмент: {len(items)} шт.")
+    except Exception:
+        pass
     elapsed = time.perf_counter() - t0
     print(f"[SAVE_TOOLS] Успешно сохранено {len(items)} единиц инструмента за {elapsed:.3f}с")
-    return {"ok": True, "count": len(items)}
+    resp = {"ok": True, "count": len(items)}
+    if ver_info:
+        resp["_state_version"] = ver_info.get("version", 0)
+    return resp
 
 
 @app.get(f"{APP_PREFIX}/export/csv")

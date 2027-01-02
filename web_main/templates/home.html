@@ -1126,6 +1126,39 @@
       .overdue-table, .loco-mini-table { min-width: 520px; }
       .grid { grid-template-columns: 1fr; gap: 12px; }
     }
+
+    /* Чистый печатный вид для карточек локомотива, сотрудника и сводки по парку */
+    @media print {
+      body * { visibility: hidden !important; }
+      .modal-backdrop.printing-modal,
+      .modal-backdrop.printing-modal * { visibility: visible !important; }
+      .modal-backdrop.printing-modal {
+        position: static !important;
+        display: block !important;
+        background: #fff !important;
+        padding: 0 !important;
+        inset: auto !important;
+      }
+      .modal-backdrop.printing-modal .modal-card {
+        width: 100% !important;
+        max-width: none !important;
+        max-height: none !important;
+        box-shadow: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+        overflow: visible !important;
+      }
+      .modal-backdrop.printing-modal .modal-close-btn,
+      .modal-backdrop.printing-modal .modal-footer,
+      .modal-backdrop.printing-modal .loco-select,
+      .modal-backdrop.printing-modal .loco-sec-links,
+      .modal-backdrop.printing-modal .no-print { display: none !important; }
+      .modal-backdrop.printing-modal .loco-sections {
+        overflow: visible !important;
+        max-height: none !important;
+        padding: 10px 0 !important;
+      }
+    }
   </style>
 </head>
 
@@ -1194,6 +1227,7 @@
         <div class="cards-menu-dropdown" role="menu">
           <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openLocoCardModal()">Карточка локомотива</button>
           <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openEmpCardModal()">Карточка сотрудника</button>
+          <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openFleetSummaryModal()">Сводка по парку</button>
         </div>
       </div>
     </div>
@@ -1293,7 +1327,39 @@
       </div>
       <div class="modal-footer">
         <span style="font-size:12px; color:#64748b;">Сводка из модулей: Справочник, Замер КП, График ППР, АЛСН</span>
-        <button class="btn-primary" type="button" onclick="closeLocoCardModal()">Закрыть</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-secondary" type="button" onclick="printCardModal('locoCardModal')">🖨 Печать</button>
+          <button class="btn-primary" type="button" onclick="closeLocoCardModal()">Закрыть</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модальное окно «Сводка по парку локомотивов» -->
+  <div id="fleetSummaryModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) closeFleetSummaryModal()">
+    <div class="modal-card loco-modal-card" style="max-width:1060px;" role="dialog" aria-modal="true" aria-labelledby="fleetSummaryTitle">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <h2 id="fleetSummaryTitle" style="margin:0; font-size:20px; font-weight:700;">Сводка по парку локомотивов</h2>
+        </div>
+        <button class="modal-close-btn" type="button" onclick="closeFleetSummaryModal()" aria-label="Закрыть">&times;</button>
+      </div>
+      <div class="loco-toolbar" style="justify-content:space-between;">
+        <div id="fleetSummaryChips" class="loco-chips"></div>
+        <label class="no-print" style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:#334155; cursor:pointer; user-select:none;">
+          <input type="checkbox" id="fleetOnlyIssues" onchange="renderFleetSummary()">
+          Только с просрочками / вниманием
+        </label>
+      </div>
+      <div id="fleetSummaryBody" class="loco-sections">
+        <div style="text-align:center; padding:30px; color:#64748b;">Загрузка сводки по парку...</div>
+      </div>
+      <div class="modal-footer">
+        <span id="fleetSummaryAsOf" style="font-size:12px; color:#64748b;">Кликните по локомотиву, чтобы открыть его подробную карточку</span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-secondary" type="button" onclick="printCardModal('fleetSummaryModal')">🖨 Печать</button>
+          <button class="btn-primary" type="button" onclick="closeFleetSummaryModal()">Закрыть</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1316,7 +1382,10 @@
       </div>
       <div class="modal-footer">
         <span style="font-size:12px; color:#64748b;">Сводка из модулей: Справочник, Табель учета, График отпусков, Обучение</span>
-        <button class="btn-primary" type="button" onclick="closeEmpCardModal()">Закрыть</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-secondary" type="button" onclick="printCardModal('empCardModal')">🖨 Печать</button>
+          <button class="btn-primary" type="button" onclick="closeEmpCardModal()">Закрыть</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1455,6 +1524,9 @@
               отключено — изменения записываются после нажатия кнопки <span class="help-kbd">Сохранить</span> (в архиве
               отпусков — <span class="help-kbd">Сохранить архив</span>). При попытке закрыть страницу или сменить раздел
               с несохранёнными правками появится запрос: <strong>Сохранить / Не сохранять / Отмена</strong>.<br>
+              Во всех модулях работает <strong>защита от одновременного редактирования</strong>: если кто-то другой
+              сохранил данные, пока вы редактировали таблицу, система предупредит об этом с указанием ФИО и времени и
+              предложит перезаписать изменения или отменить сохранение.<br>
               В большинстве таблиц работают отмена и возврат действий — <span class="help-kbd">↺</span> / <span
                 class="help-kbd">↻</span> (<span class="help-kbd">Ctrl+Z</span> / <span class="help-kbd">Ctrl+Y</span>).
             </div>
@@ -1488,14 +1560,18 @@
                 оснастки (позиции с отметкой «В ремонте» исключаются из просрочек).</li>
             </ol>
             <div class="help-callout">
-              Из окна контроля сроков можно нажать на название тепловоза, чтобы открыть его <strong>Карточку
-                локомотива</strong>, или кнопку справа от строки для перехода в нужный модуль. Над карточками модулей
-              расположены <strong>Быстрый поиск</strong> (<span class="help-kbd">Ctrl+K</span> — по номеру локомотива
-              или ФИО сотрудника с учётом локальных ПДн) и кнопка <strong>Карточка локомотива</strong> (единая сводка
-              по КП, ремонтам и АЛСН), а в шапке для администратора — <span class="help-kbd">Управление доступом</span> и
-              <span class="help-kbd">Журнал</span> (пользователи онлайн, входы/визиты и аудит сохранений по всем
-              модулям). Сайт можно установить на смартфон как приложение (PWA — через меню браузера «Установить
-              приложение» / «На экран Домой»).
+              Из окна контроля сроков можно нажать на название тепловоза (откроется <strong>Карточка
+                локомотива</strong>) или на ФИО сотрудника во вкладке «Обучение» (откроется <strong>Карточка
+                сотрудника</strong>), а кнопкой <span class="help-kbd">Скопировать список</span> — быстро скопировать
+              готовый текст для письма или мессенджера.<br>
+              Над карточками модулей расположены <strong>Быстрый поиск</strong> (<span class="help-kbd">Ctrl+K</span> —
+              ищет локомотивы, сотрудников с учётом локальных ПДн, приборы АЛСН и оборудование) и меню
+              <span class="help-kbd">Карточки ▾</span> (<strong>Карточка локомотива</strong>, <strong>Карточка
+                сотрудника</strong> и общая <strong>Сводка по парку</strong>; любую карточку можно распечатать или
+              сохранить в PDF кнопкой <span class="help-kbd">🖨 Печать</span>).<br>
+              У администратора по клику на его имя в шапке открывается меню с разделами <span class="help-kbd">Управление
+                доступом</span> и <span class="help-kbd">Журнал</span> (пользователи онлайн, входы/визиты, аудит
+              сохранений, вкладка <strong>«Статус системы»</strong> и кнопка <span class="help-kbd">⬇ Бэкап БД</span>).
             </div>
           </section>
 
@@ -1650,6 +1726,9 @@
               <li><strong>Отпуска</strong>: сводная таблица отпусков в режиме просмотра с автоматической загрузкой
                 актуальных периодов из модуля <strong>«График отпусков»</strong>.
               </li>
+              <li><span class="help-kbd">Итоги месяца</span>: сводная таблица по всем сотрудникам выбранного месяца
+                прямо на экране (смены, отработанные часы, отклонение от нормы 40-ч, молоко <code>М</code>, отпуска,
+                больничные, командировки и общий итог по участку) без выгрузки в Excel.</li>
               <li><strong>Выгрузки в Excel</strong>:
                 <ul>
                   <li> <span class="help-kbd">Молоко</span> - формирование отчетов по выдаче молока персоналу.
@@ -3024,6 +3103,8 @@
         if (lm && lm.style.display !== 'none') closeLocoCardModal();
         const em = document.getElementById('empCardModal');
         if (em && em.style.display !== 'none') closeEmpCardModal();
+        const fm = document.getElementById('fleetSummaryModal');
+        if (fm && fm.style.display !== 'none') closeFleetSummaryModal();
         const box = document.getElementById('quickSearchResults');
         if (box && box.style.display !== 'none') box.style.display = 'none';
         const adminMenu = document.getElementById('adminUserMenu');
@@ -3295,6 +3376,111 @@
             </div>
           </div>
           ${trHtml}
+        </div>
+      `;
+    }
+
+    // Печать открытого модального окна карточки (в чистом виде А4)
+    function printCardModal(modalId) {
+      const modal = document.getElementById(modalId);
+      if (!modal) return;
+      modal.classList.add('printing-modal');
+      const cleanup = () => {
+        modal.classList.remove('printing-modal');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+      // Страховка на случай браузеров, не вызывающих afterprint
+      setTimeout(cleanup, 1500);
+    }
+
+    // Логика модального окна «Сводка по парку локомотивов»
+    let fleetSummaryCache = null;
+
+    async function openFleetSummaryModal() {
+      const modal = document.getElementById('fleetSummaryModal');
+      const body = document.getElementById('fleetSummaryBody');
+      if (!modal || !body) return;
+      modal.style.display = 'flex';
+      document.body.style.overflow = 'hidden';
+      body.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Загрузка сводки по парку...</div>';
+      try {
+        const res = await fetch('/api/fleet-summary', { cache: 'no-store' });
+        if (!res.ok) throw new Error('Ошибка сервера');
+        fleetSummaryCache = await res.json();
+        renderFleetSummary();
+      } catch (err) {
+        body.innerHTML = `<div style="text-align:center; padding:24px; color:#b91c1c;">Не удалось загрузить сводку: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function closeFleetSummaryModal() {
+      const modal = document.getElementById('fleetSummaryModal');
+      if (modal) {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
+    }
+
+    function openLocoCardFromFleet(num) {
+      closeFleetSummaryModal();
+      openLocoCardModal(num);
+    }
+
+    function renderFleetSummary() {
+      const data = fleetSummaryCache;
+      const body = document.getElementById('fleetSummaryBody');
+      const chipsEl = document.getElementById('fleetSummaryChips');
+      if (!data || !body) return;
+
+      if (chipsEl) {
+        chipsEl.innerHTML = [
+          `<span class="loco-chip">Всего локомотивов: <strong>${esc(data.total)}</strong></span>`,
+          data.kp_overdue ? `<span class="loco-pill loco-pill-danger">КП просрочено: ${data.kp_overdue}</span>` : `<span class="loco-pill loco-pill-ok">КП в норме</span>`,
+          data.repairs_overdue ? `<span class="loco-pill loco-pill-danger">Ремонты просрочено: ${data.repairs_overdue}</span>` : '',
+          data.alsn_overdue ? `<span class="loco-pill loco-pill-danger">АЛСН просрочено: ${data.alsn_overdue}</span>` : '',
+        ].filter(Boolean).join('');
+      }
+
+      const onlyIssues = !!document.getElementById('fleetOnlyIssues')?.checked;
+      const items = (data.items || []).filter(it => !onlyIssues || it.has_issue);
+
+      if (!items.length) {
+        body.innerHTML = '<div style="text-align:center; padding:28px; color:#15803d; font-weight:600;">✅ По выбранному фильтру замечаний по парку нет.</div>';
+        return;
+      }
+
+      body.innerHTML = `
+        <div class="loco-sec" style="padding:10px 12px;">
+          <table class="loco-mini-table">
+            <thead>
+              <tr>
+                <th style="text-align:left;">Локомотив</th>
+                <th>Последний замер КП</th>
+                <th>Статус КП</th>
+                <th>Ближайший ремонт</th>
+                <th>АЛСН</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map(it => `
+                <tr>
+                  <td style="text-align:left;">
+                    <button type="button" class="loco-clickable-name" onclick="openLocoCardFromFleet('${esc(it.number)}')" title="Открыть карточку локомотива">${esc(it.label)}</button>
+                  </td>
+                  <td>${esc(it.kp_date)}</td>
+                  <td><span class="loco-pill ${locoPillClass(it.kp_status)}">${esc(it.kp_text)}</span></td>
+                  <td>
+                    ${it.rep_code && it.rep_code !== '—'
+                      ? `<strong>${esc(it.rep_code)}</strong>${it.rep_date ? ' · ' + esc(it.rep_date) : ''} <span class="loco-pill ${locoPillClass(it.rep_status)}" style="margin-left:4px;">${esc(it.rep_text)}</span>`
+                      : '<span style="color:#94a3b8;">—</span>'}
+                  </td>
+                  <td><span class="loco-pill ${locoPillClass(it.alsn_status)}">${esc(it.alsn_text)}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
         </div>
       `;
     }

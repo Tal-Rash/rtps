@@ -260,7 +260,14 @@ async def get_state(request: Request, locomotive: str = ""):
     auth_ok, _ = require_auth_fastapi(request)
     if not auth_ok:
         return Response("Unauthorized", status_code=401)
-    return json_response(load_state(locomotive.strip()))
+    state = load_state(locomotive.strip())
+    try:
+        from rtps_common import get_module_version
+        loco_key = str(state.get("locomotive") or locomotive.strip() or "default").strip()
+        state["_state_version"] = get_module_version(f"zamer_kp:{loco_key}")["version"]
+    except Exception:
+        pass
+    return json_response(state)
 
 
 @app.post("/api/state")
@@ -271,10 +278,36 @@ async def post_state(request: Request):
         return json_response({"error": "Unauthorized"}, status_code=401)
     try:
         payload = await request.json()
+        loco = str(payload.get("locomotive") or "").strip()
+        # Проверка оптимистичной блокировки (защита от перезаписи чужих правок)
+        ver_info = None
+        try:
+            from rtps_common import check_and_bump_module_version, session_user_name
+            ok_ver, ver_info = check_and_bump_module_version(
+                f"zamer_kp:{loco or 'default'}",
+                payload.get("_expected_version"),
+                force=bool(payload.get("_force_save")),
+                user_name=session_user_name(session),
+            )
+            if not ok_ver:
+                return json_response(
+                    {
+                        "conflict": True,
+                        "error": f"Бланк замера локомотива {loco} был изменён другим пользователем",
+                        "updated_by": ver_info.get("updated_by", ""),
+                        "updated_at": ver_info.get("updated_at", ""),
+                        "server_version": ver_info.get("version", 0),
+                    },
+                    status_code=409,
+                )
+        except Exception:
+            pass
+
         saved = save_state(payload, full_name=session[3] if session and len(session) > 3 else "")
+        if ver_info and isinstance(saved, dict):
+            saved["_state_version"] = ver_info.get("version", 0)
         try:
             from rtps_common import log_save_event, session_user_name
-            loco = str(payload.get("locomotive") or "").strip()
             mdate = str(payload.get("measurement_date") or "").strip()
             log_save_event(session_user_name(session), "Замер КП", f"Бланк замера {loco} {mdate}".strip())
         except Exception:

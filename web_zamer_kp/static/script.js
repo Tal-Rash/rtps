@@ -3190,7 +3190,7 @@ function onDateChange(){
 function onRepairChange(){
   currentRepairType = document.getElementById('repairType').value || '';
 }
-async function saveDraft(){
+async function saveDraft(forceSave = false){
   if (!CAN_EDIT) return;
   if (!state) return;
   state.locomotive = getCurrentLoco();
@@ -3206,8 +3206,24 @@ async function saveDraft(){
       measurements: state.measurements,
       wheel_pair_count: state.wheel_pair_count,
       section_count: state.section_count,
+      _expected_version: state._state_version,
+      _force_save: !!forceSave,
     }),
   });
+  if (res.status === 409) {
+    const conflictData = await res.json().catch(() => ({}));
+    const who = conflictData.updated_by || 'другой пользователь';
+    const when = conflictData.updated_at ? ` (${conflictData.updated_at})` : '';
+    setStatus('Конфликт версий');
+    const overwrite = confirm(
+      `Внимание! Бланк замера этого локомотива был изменён пользователем ${who}${when} пока вы его редактировали.\n\n` +
+      `Нажмите «ОК», чтобы перезаписать его изменения своими, или «Отмена», чтобы обновить страницу.`
+    );
+    if (overwrite) {
+      return await saveDraft(true);
+    }
+    return;
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     setStatus(err.error || 'Ошибка сохранения');
