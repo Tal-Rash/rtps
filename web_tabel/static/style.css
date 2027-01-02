@@ -1363,8 +1363,8 @@ td.holiday-col .cell.small {
 }
 
 .col-fio {
-  width: 150px;
-  min-width: 150px;
+  width: 176px;
+  min-width: 176px;
 }
 
 .col-tab {
@@ -1558,8 +1558,8 @@ td.holiday-col .cell.small {
 }
 
 .col-fio {
-  width: 150px;
-  min-width: 150px;
+  width: 176px;
+  min-width: 176px;
 }
 
 .col-tab {
@@ -1764,8 +1764,8 @@ td.holiday-col .cell.small {
 }
 
 .col-fio {
-  width: 150px;
-  min-width: 150px;
+  width: 176px;
+  min-width: 176px;
 }
 
 .col-tab {
@@ -1925,7 +1925,7 @@ td.multi-selected {
 .table-wrap>table th.col-idx, .table-wrap>table td.col-idx { position: sticky; left: 0; z-index: 2; background: #fff; }
 .table-wrap>table th.col-pos, .table-wrap>table td.col-pos { position: sticky; left: 36px; z-index: 2; background: #fff; }
 .table-wrap>table th.col-fio, .table-wrap>table td.col-fio { position: sticky; left: 246px; z-index: 2; background: #fff; }
-.table-wrap>table th.col-tab, .table-wrap>table td.col-tab { position: sticky; left: 396px; z-index: 2; background: #fff; }
+.table-wrap>table th.col-tab, .table-wrap>table td.col-tab { position: sticky; left: 422px; z-index: 2; background: #fff; }
 
 .table-wrap>table th.col-idx, 
 .table-wrap>table th.col-pos, 
