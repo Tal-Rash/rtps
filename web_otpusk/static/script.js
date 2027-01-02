@@ -3603,16 +3603,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 </td>
             `;
 
+            const shortMonthMap = {
+                'январь': 'янв', 'февраль': 'фев', 'март': 'мар', 'апрель': 'апр',
+                'май': 'май', 'июнь': 'июн', 'июль': 'июл', 'август': 'авг',
+                'сентябрь': 'сен', 'октябрь': 'окт', 'ноябрь': 'ноя', 'декабрь': 'дек'
+            };
+
             years.forEach(y => {
                 const yearItems = history[String(y)] || [];
-                bodyHtml += `<td style="padding: 4px; text-align: center; vertical-align: middle; min-width: 96px; border-right: 1px solid #f1f5f9;">`;
+                bodyHtml += `<td style="padding: 4px; text-align: center; vertical-align: middle; min-width: 68px; border-right: 1px solid #f1f5f9;">`;
 
                 if (yearItems.length === 0) {
                     bodyHtml += `<span style="color: #cbd5e1; font-size: 0.8rem;">—</span>`;
                 } else {
                     bodyHtml += `<div style="display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center;">`;
                     yearItems.forEach(item => {
-                        const mName = escapeHtml(item.month_name || 'отпуск');
+                        const rawMName = String(item.month_name || 'отпуск').trim().toLowerCase();
+                        const mName = escapeHtml(shortMonthMap[rawMName] || rawMName);
                         const season = item.season;
                         const startDate = formatDateRu(item.start);
                         const endDate = formatDateRu(item.end);
@@ -3630,7 +3637,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
 
                         bodyHtml += `
-                            <span title="${tooltip}" style="display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 0.8rem; cursor: pointer; text-transform: lowercase; min-width: 68px; text-align: center; white-space: nowrap; box-shadow: 0 1px 2px rgba(0,0,0,0.05); ${badgeStyle}">
+                            <span title="${tooltip}" style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 0.8rem; cursor: pointer; text-transform: lowercase; min-width: 54px; text-align: center; white-space: nowrap; box-shadow: 0 1px 2px rgba(0,0,0,0.05); ${badgeStyle}">
                                 ${mName}${daysNum ? ` · ${daysNum}` : ''}
                             </span>
                         `;
