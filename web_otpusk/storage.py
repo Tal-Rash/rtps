@@ -217,6 +217,36 @@ def normalize_tab(tab: str) -> str:
         return ""
     return str(tab).strip().lstrip('0')
 
+def _names_conflict(l1: str, l2: str) -> bool:
+    """Проверяет, относятся ли два реальных (необезличенных) ФИО к разным людям, включая однофамильцев."""
+    if not l1 or not l2:
+        return False
+    is_anon1 = ("№" in l1 or "id_" in l1 or l1.isdigit())
+    is_anon2 = ("№" in l2 or "id_" in l2 or l2.isdigit())
+    if is_anon1 or is_anon2:
+        return False
+    p1 = l1.replace(".", " ").split()
+    p2 = l2.replace(".", " ").split()
+    if not p1 or not p2:
+        return False
+    if p1[0] != p2[0]:
+        return True
+    # Если у обеих сторон указано имя/инициал — они должны совпадать (защита однофамильцев)
+    if len(p1) > 1 and len(p2) > 1:
+        if len(p1[1]) == 1 or len(p2[1]) == 1:
+            if p1[1][0] != p2[1][0]:
+                return True
+        elif p1[1] != p2[1]:
+            return True
+    if len(p1) > 2 and len(p2) > 2:
+        if len(p1[2]) == 1 or len(p2[2]) == 1:
+            if p1[2][0] != p2[2][0]:
+                return True
+        elif p1[2] != p2[2]:
+            return True
+    return False
+
+
 def is_same_person(name1: str, name2: str, tab1: str = "", tab2: str = "") -> bool:
     s1 = str(name1 or "").strip()
     s2 = str(name2 or "").strip()
@@ -226,28 +256,11 @@ def is_same_person(name1: str, name2: str, tab1: str = "", tab2: str = "") -> bo
     l1 = s1.lower()
     l2 = s2.lower()
 
-    # Если заданы оба имени, проверяем, не разные ли это реальные люди
-    if l1 and l2:
-        is_anon1 = ("№" in l1 or "id_" in l1 or l1.isdigit())
-        is_anon2 = ("№" in l2 or "id_" in l2 or l2.isdigit())
-        if not is_anon1 and not is_anon2:
-            p1 = l1.replace('.', ' ').split()
-            p2 = l2.replace('.', ' ').split()
-            if p1 and p2 and p1[0] != p2[0]:
-                return False
+    # Если заданы оба реальных ФИО — сначала проверяем, не разные ли это люди (в т.ч. однофамильцы)
+    if _names_conflict(l1, l2):
+        return False
 
     if t1 and t2:
-        # Для шифров ID_00X проверяем также несовпадение реальных имен
-        if t1.lower().startswith("id_") or t2.lower().startswith("id_"):
-            if l1 and l2:
-                is_anon1 = ("№" in l1 or "id_" in l1 or l1.isdigit())
-                is_anon2 = ("№" in l2 or "id_" in l2 or l2.isdigit())
-                if not is_anon1 and not is_anon2:
-                    p1 = l1.replace('.', ' ').split()
-                    p2 = l2.replace('.', ' ').split()
-                    if p1 and p2 and p1[0] != p2[0]:
-                        return False
-            return t1 == t2
         return t1 == t2
 
     if not l1 or not l2:
@@ -263,13 +276,17 @@ def is_same_person(name1: str, name2: str, tab1: str = "", tab2: str = "") -> bo
         if num1 and num2:
             return int(num1) == int(num2)
 
-    n1 = s1.replace('.', ' ').split()
-    n2 = s2.replace('.', ' ').split()
+    n1 = l1.replace(".", " ").split()
+    n2 = l2.replace(".", " ").split()
 
     if not n1 or not n2:
         return False
 
     if n1[0] != n2[0]:
+        return False
+
+    # Запрещаем сопоставление «только фамилия» с «фамилия + инициалы», чтобы не склеивать однофамильцев
+    if (len(n1) == 1) != (len(n2) == 1):
         return False
 
     if len(n1) > 1 and len(n2) > 1:
