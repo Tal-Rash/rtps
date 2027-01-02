@@ -26,6 +26,7 @@ try:
         _ppr_add_months,
         _ppr_code_factor,
         _ppr_series_key,
+        _resolve_repair_schedule_year,
         get_end_of_next_month,
         is_diesel_locomotive,
         parse_alsn_date,
@@ -41,6 +42,7 @@ except ImportError:
         _ppr_add_months,
         _ppr_code_factor,
         _ppr_series_key,
+        _resolve_repair_schedule_year,
         get_end_of_next_month,
         is_diesel_locomotive,
         parse_alsn_date,
@@ -294,8 +296,7 @@ def get_locomotive_card(number: str, db_path: Path | None = None) -> dict:
         schedule_facts: list[tuple[dt.date, dt.date, str]] = []
         facts_all: list[tuple[dt.date, dt.date, str]] = []
         if "repair_schedule" in existing_tables:
-            years = [int(r[0]) for r in cur.execute("SELECT DISTINCT y FROM repair_schedule ORDER BY y DESC").fetchall() if r[0] is not None]
-            target_y = today.year if today.year in years else (years[0] if years else None)
+            target_y = _resolve_repair_schedule_year(cur, existing_tables, today)
             if target_y is not None:
                 sched_rows = cur.execute("SELECT r, k, v FROM repair_schedule WHERE y=? ORDER BY r, k", (target_y,)).fetchall()
                 col_codes = list(_PPR_SCHEDULE_DEFAULT_CODES)

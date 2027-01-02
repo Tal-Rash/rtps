@@ -324,6 +324,27 @@ def _ppr_series_key(series_name: str) -> str:
     return re.sub(r"[^А-ЯA-Z0-9]", "", _normalize_ppr_code(series_name))
 
 
+def _resolve_repair_schedule_year(cur, existing_tables: set[str], today: dt.date) -> int | None:
+    """Определяет актуальный год таблицы repair_schedule точно так же, как модуль «График ППР» (через repair_settings.last_year)."""
+    years = [
+        int(r[0])
+        for r in cur.execute("SELECT DISTINCT y FROM repair_schedule ORDER BY y DESC").fetchall()
+        if r[0] is not None
+    ]
+    if not years:
+        return None
+    if "repair_settings" in existing_tables:
+        try:
+            row = cur.execute("SELECT v FROM repair_settings WHERE k='last_year'").fetchone()
+            if row and str(row[0] or "").strip():
+                last_y = int(str(row[0]).strip())
+                if last_y in years:
+                    return last_y
+        except Exception:
+            pass
+    return today.year if today.year in years else years[0]
+
+
 def _check_ppr_overdues(db_path: Path, today: dt.date) -> dict:
     """
     Проверяет просрочки и приближающиеся сроки ремонтов тепловозов (от ТО3 и выше):
@@ -354,8 +375,7 @@ def _check_ppr_overdues(db_path: Path, today: dt.date) -> dict:
 
             # --- 1. ТР1, ТР2, ТР3, СР, КР из долгосрочного «Графика ремонтов» (repair_schedule) ---
             if "repair_schedule" in existing_tables:
-                years = [int(r[0]) for r in cur.execute("SELECT DISTINCT y FROM repair_schedule ORDER BY y DESC").fetchall() if r[0] is not None]
-                target_year = today.year if today.year in years else (years[0] if years else None)
+                target_year = _resolve_repair_schedule_year(cur, existing_tables, today)
                 if target_year is not None:
                     sched_rows = cur.execute(
                         "SELECT r, k, v FROM repair_schedule WHERE y=? ORDER BY r, k",
