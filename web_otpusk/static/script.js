@@ -3391,21 +3391,27 @@ document.addEventListener('DOMContentLoaded', () => {
         let summer_count = 0, summer_days = 0;
         let winter_count = 0, winter_days = 0;
         let other_count = 0, other_days = 0;
+        let worked_years = 0;
+        let last_summer_year = null;
+        let last_winter_year = null;
 
         const history = emp.history || {};
         Object.keys(history).forEach(yStr => {
             const yVal = parseInt(yStr);
             if (yVal >= sY && yVal <= eY) {
                 const vList = history[yStr] || [];
+                if (vList.length > 0) worked_years++;
                 vList.forEach(v => {
                     const sType = v.season;
                     const dCnt = parseInt(v.days) || 0;
                     if (sType === 'summer') {
                         summer_count++;
                         summer_days += dCnt;
+                        if (last_summer_year === null || yVal > last_summer_year) last_summer_year = yVal;
                     } else if (sType === 'winter') {
                         winter_count++;
                         winter_days += dCnt;
+                        if (last_winter_year === null || yVal > last_winter_year) last_winter_year = yVal;
                     } else {
                         other_count++;
                         other_days += dCnt;
@@ -3421,6 +3427,30 @@ document.addEventListener('DOMContentLoaded', () => {
         const winter_pct = total_days > 0 ? Math.round((winter_days / total_days * 100) * 10) / 10 : 0.0;
         const other_pct = total_days > 0 ? Math.round((other_days / total_days * 100) * 10) / 10 : 0.0;
 
+        // Справедливый расчёт приоритета на ЛЕТО и на ЗИМУ:
+        // учитывает долю летних/зимних дней и давность последнего летнего/зимнего отпуска
+        const years_since_summer = worked_years === 0
+            ? 0
+            : (last_summer_year !== null ? Math.max(0, eY - last_summer_year) : Math.min(worked_years, 5));
+        const years_since_winter = worked_years === 0
+            ? 0
+            : (last_winter_year !== null ? Math.max(0, eY - last_winter_year) : Math.min(worked_years, 5));
+
+        let summer_score = 40;
+        let winter_score = 40;
+        if (worked_years > 0) {
+            summer_score = Math.round(((100 - summer_pct) * 0.5 + winter_pct * 0.3 + Math.min(years_since_summer, 5) * 12) * 10) / 10;
+            winter_score = Math.round((summer_pct * 0.5 + (100 - winter_pct) * 0.3 + Math.min(years_since_winter, 5) * 12) * 10) / 10;
+        }
+
+        let rec_type = 'new';
+        if (worked_years > 0) {
+            const diff = summer_score - winter_score;
+            if (diff >= 12) rec_type = 'summer';
+            else if (diff <= -12) rec_type = 'winter';
+            else rec_type = 'balanced';
+        }
+
         let dominant_season = "balanced";
         if (summer_days > winter_days) dominant_season = "summer";
         else if (winter_days > summer_days) dominant_season = "winter";
@@ -3431,6 +3461,14 @@ document.addEventListener('DOMContentLoaded', () => {
             other_count, other_days, other_pct,
             total_count: total_vacations,
             total_days: total_days,
+            worked_years,
+            last_summer_year,
+            last_winter_year,
+            years_since_summer,
+            years_since_winter,
+            summer_score,
+            winter_score,
+            rec_type,
             dominant_season
         };
     }
@@ -3448,16 +3486,17 @@ document.addEventListener('DOMContentLoaded', () => {
         // Генерация строки заголовков с динамическим периодом
         let headerHtml = `
             <th class="col-sticky-1" style="width: 240px; min-width: 240px; position: sticky; left: 0; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 12px; text-align: left;">Сотрудник</th>
-            <th class="col-sticky-2" style="width: 75px; min-width: 75px; position: sticky; left: 240px; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 4px; text-align: center;">Норма</th>
-            <th style="min-width: 135px; padding: 8px 6px; text-align: center; background: #ffebee; color: #c62828; border-bottom: 2px solid #ef9a9a; font-weight: 700;">Лето (${periodText})</th>
-            <th style="min-width: 135px; padding: 8px 6px; text-align: center; background: #e1f5fe; color: #0277bd; border-bottom: 2px solid #81d4fa; font-weight: 700;">Зима (${periodText})</th>
-            <th style="min-width: 135px; padding: 8px 6px; text-align: center; background: #f1f5f9; color: #475569; border-bottom: 2px solid #cbd5e1; font-weight: 700;">Демисезон</th>
+            <th class="col-sticky-2" style="width: 68px; min-width: 68px; position: sticky; left: 240px; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 4px; text-align: center;">Норма</th>
+            <th style="min-width: 108px; padding: 8px 6px; text-align: center; background: #ffebee; color: #c62828; border-bottom: 2px solid #ef9a9a; font-weight: 700;">Лето (${periodText})</th>
+            <th style="min-width: 108px; padding: 8px 6px; text-align: center; background: #e1f5fe; color: #0277bd; border-bottom: 2px solid #81d4fa; font-weight: 700;">Зима (${periodText})</th>
+            <th style="min-width: 104px; padding: 8px 6px; text-align: center; background: #f1f5f9; color: #475569; border-bottom: 2px solid #cbd5e1; font-weight: 700;">Демисезон</th>
+            <th style="min-width: 116px; padding: 8px 6px; text-align: center; background: #f8fafc; color: #1e293b; border-bottom: 2px solid #cbd5e1; border-right: 2px solid #cbd5e1; font-weight: 700;" title="Справедливая рекомендация с учётом доли летних/зимних дней и давности последних отпусков">Рекомендация</th>
         `;
 
         years.forEach(y => {
             const isHighlight = y >= startYear && y <= endYear;
             const bgStyle = isHighlight ? 'background: #e2e8f0; border-bottom: 2px solid #94a3b8;' : 'background: #f1f5f9; border-bottom: 2px solid #cbd5e1;';
-            headerHtml += `<th style="min-width: 90px; padding: 8px 6px; text-align: center; ${bgStyle} font-weight: 700;">${y}</th>`;
+            headerHtml += `<th style="min-width: 68px; padding: 8px 4px; text-align: center; ${bgStyle} font-weight: 700;">${y}</th>`;
         });
         historyHeaderRow.innerHTML = headerHtml;
 
@@ -3495,7 +3534,21 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         // Сортировка на основе выбранного периода статистики
-        if (sortBy === 'summer_rel_desc') {
+        if (sortBy === 'priority_summer') {
+            filteredEmployees.sort((a, b) => {
+                const scA = (a.periodStats && a.periodStats.summer_score) || 0;
+                const scB = (b.periodStats && b.periodStats.summer_score) || 0;
+                if (scB !== scA) return scB - scA;
+                return ((a.periodStats && a.periodStats.summer_days) || 0) - ((b.periodStats && b.periodStats.summer_days) || 0);
+            });
+        } else if (sortBy === 'priority_winter') {
+            filteredEmployees.sort((a, b) => {
+                const scA = (a.periodStats && a.periodStats.winter_score) || 0;
+                const scB = (b.periodStats && b.periodStats.winter_score) || 0;
+                if (scB !== scA) return scB - scA;
+                return ((a.periodStats && a.periodStats.winter_days) || 0) - ((b.periodStats && b.periodStats.winter_days) || 0);
+            });
+        } else if (sortBy === 'summer_rel_desc') {
             filteredEmployees.sort((a, b) => {
                 const sA = (a.periodStats && a.periodStats.summer_pct) || 0;
                 const sB = (b.periodStats && b.periodStats.summer_pct) || 0;
@@ -3526,13 +3579,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (filteredEmployees.length === 0) {
-            historyTableBody.innerHTML = `<tr><td colspan="${years.length + 5}" style="text-align:center; padding: 20px; color: #64748b;">Сотрудники не найдены</td></tr>`;
+            historyTableBody.innerHTML = `<tr><td colspan="${years.length + 6}" style="text-align:center; padding: 20px; color: #64748b;">Сотрудники не найдены</td></tr>`;
             return;
         }
 
         let bodyHtml = '';
 
-        filteredEmployees.forEach(emp => {
+        filteredEmployees.forEach((emp, empIdx) => {
             const empName = escapeHtml(emp.name || emp.full_name || '');
             const isExcluded = Boolean(
                 emp.is_excluded || 
@@ -3595,11 +3648,35 @@ document.addEventListener('DOMContentLoaded', () => {
                            <div style="font-size: 0.76rem; color: #075985; opacity: 0.85; margin-top: 2px; white-space: nowrap;">${fmtTimes(wCnt)} · ${wPct}%</div>`
                         : '<span style="color:#cbd5e1;">—</span>'}
                 </td>
-                <td style="text-align: center; background: #fafafa; border-right: 2px solid #cbd5e1; padding: 6px 8px;" title="Демисезонных дней за ${periodText}: ${oDays} дн. (${fmtTimes(oCnt)}, ${oPct}%)">
+                <td style="text-align: center; background: #fafafa; border-right: 1px solid #e2e8f0; padding: 6px 8px;" title="Демисезонных дней за ${periodText}: ${oDays} дн. (${fmtTimes(oCnt)}, ${oPct}%)">
                     ${oDays > 0 || oCnt > 0
                         ? `<div style="font-weight: 700; color: #334155; font-size: 0.92rem; line-height: 1.2;">${oDays} дн.</div>
                            <div style="font-size: 0.76rem; color: #64748b; margin-top: 2px; white-space: nowrap;">${fmtTimes(oCnt)} · ${oPct}%</div>`
                         : '<span style="color:#cbd5e1;">—</span>'}
+                </td>
+                <td style="text-align: center; background: #ffffff; border-right: 2px solid #cbd5e1; padding: 6px 6px;" title="${escapeHtml(
+                    stats.worked_years > 0
+                        ? `Балл на лето: ${stats.summer_score} · Балл на зиму: ${stats.winter_score}\n` +
+                          `Последнее лето: ${stats.last_summer_year || 'не было'} · Последняя зима: ${stats.last_winter_year || 'не было'}`
+                        : 'Нет отпусков в выбранном периоде'
+                )}">
+                    ${(() => {
+                        const rankBadge = (sortBy === 'priority_summer' || sortBy === 'priority_winter')
+                            ? `<span style="font-size: 0.72rem; font-weight: 800; color: #64748b; margin-right: 4px;">#${empIdx + 1}</span>`
+                            : '';
+                        if (stats.rec_type === 'summer') {
+                            return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #b71c1c; font-weight: 700; font-size: 0.82rem;">Приоритет: Лето</span></div>` +
+                                   `<div style="font-size: 0.72rem; color: #64748b; margin-top: 1px;">${stats.last_summer_year ? 'лето: ' + stats.last_summer_year : 'без лета'}</div>`;
+                        }
+                        if (stats.rec_type === 'winter') {
+                            return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #0369a1; font-weight: 700; font-size: 0.82rem;">Можно: Зима</span></div>` +
+                                   `<div style="font-size: 0.72rem; color: #64748b; margin-top: 1px;">${stats.last_winter_year ? 'зима: ' + stats.last_winter_year : 'без зимы'}</div>`;
+                        }
+                        if (stats.rec_type === 'balanced') {
+                            return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #15803d; font-weight: 600; font-size: 0.82rem;">Баланс</span></div>`;
+                        }
+                        return `<span style="color: #94a3b8; font-size: 0.78rem;">Нет истории</span>`;
+                    })()}
                 </td>
             `;
 
