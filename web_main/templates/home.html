@@ -1170,21 +1170,38 @@
     .fleet-table tbody tr:nth-child(even) { background: #fafcff; }
     .fleet-table tbody tr:hover { background: #eff6ff; }
     .fleet-cell-main { font-weight: 700; color: #0f172a; line-height: 1.3; }
-    .fleet-cell-sub { margin-top: 3px; font-size: 11px; line-height: 1.25; }
-    .fleet-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 999px;
-      margin-right: 8px;
-      vertical-align: middle;
-      flex-shrink: 0;
-    }
-    .fleet-dot-danger { background: #ef4444; box-shadow: 0 0 0 2px rgba(239,68,68,0.18); }
-    .fleet-dot-warn { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245,158,11,0.2); }
-    .fleet-dot-ok { background: #16a34a; }
-    .fleet-dot-muted { background: #cbd5e1; }
+    .fleet-cell-sub { margin-top: 2px; font-size: 12px; font-weight: 600; line-height: 1.25; }
+    .fleet-st-danger { color: #b91c1c; }
+    .fleet-st-warn { color: #b45309; }
+    .fleet-st-ok { color: #15803d; }
+    .fleet-st-muted { color: #64748b; font-weight: 500; }
     .fleet-muted { color: #94a3b8; font-size: 12px; }
+    .fleet-agg-box {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .fleet-agg-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .fleet-agg-btn {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.12s, background 0.12s, color 0.12s;
+    }
+    .fleet-agg-btn:hover { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
 
     /* Чистый печатный вид для карточек локомотива, сотрудника и сводки по парку */
     @media print {
@@ -3487,23 +3504,25 @@
       openLocoCardModal(num);
     }
 
+    function fleetStatusCls(status) {
+      if (status === 'overdue' || status === 'danger') return 'fleet-st-danger';
+      if (status === 'upcoming' || status === 'warn') return 'fleet-st-warn';
+      if (status === 'ok') return 'fleet-st-ok';
+      return 'fleet-st-muted';
+    }
+
     function renderFleetTableBlock(title, items) {
       if (!items.length) return '';
       const rows = items.map(it => {
-        const hasDanger = it.kp_status === 'overdue' || it.rep_status === 'overdue' || it.alsn_status === 'overdue';
-        const hasWarn = it.kp_status === 'upcoming' || it.rep_status === 'upcoming' || it.alsn_status === 'upcoming';
-        const dotCls = hasDanger ? 'fleet-dot-danger' : (hasWarn ? 'fleet-dot-warn' : (it.is_diesel ? 'fleet-dot-ok' : 'fleet-dot-muted'));
-
-        // Колонка КП: дата сверху + бейдж статуса снизу (для ПЭ без замеров — спокойный прочерк)
+        // Колонка КП: дата сверху + цветной текст статуса снизу (без рамок и овалов)
         let kpHtml = '<span class="fleet-muted">—</span>';
         if (it.kp_date && it.kp_date !== '—') {
-          const shortKpText = !it.is_diesel ? 'без 30-дн. регламента' : it.kp_text;
           kpHtml = `
             <div class="fleet-cell-main">${esc(it.kp_date)}</div>
-            <div class="fleet-cell-sub"><span class="loco-pill ${locoPillClass(it.kp_status)}">${esc(shortKpText)}</span></div>
+            <div class="fleet-cell-sub ${fleetStatusCls(it.kp_status)}">${esc(it.kp_text)}</div>
           `;
-        } else if (it.is_diesel) {
-          kpHtml = `<span class="loco-pill loco-pill-muted">Нет замеров</span>`;
+        } else {
+          kpHtml = '<span class="fleet-st-muted">Нет замеров</span>';
         }
 
         // Колонка Ближайший ремонт: код + дата сверху, статус снизу
@@ -3511,20 +3530,19 @@
         if (it.rep_code && it.rep_code !== '—') {
           repHtml = `
             <div class="fleet-cell-main">${esc(it.rep_code)}${it.rep_date ? ' · ' + esc(it.rep_date) : ''}</div>
-            <div class="fleet-cell-sub"><span class="loco-pill ${locoPillClass(it.rep_status)}">${esc(it.rep_text)}</span></div>
+            <div class="fleet-cell-sub ${fleetStatusCls(it.rep_status)}">${esc(it.rep_text)}</div>
           `;
         }
 
-        // Колонка АЛСН: статус и количество приборов (без лишней плашки, если приборов нет)
+        // Колонка АЛСН: спокойный цветной текст
         let alsnHtml = '<span class="fleet-muted">—</span>';
         if (it.alsn_total > 0) {
-          alsnHtml = `<span class="loco-pill ${locoPillClass(it.alsn_status)}">${esc(it.alsn_text)}</span>`;
+          alsnHtml = `<div class="fleet-cell-sub ${fleetStatusCls(it.alsn_status)}" style="margin-top:0; font-size:13px;">${esc(it.alsn_text)}</div>`;
         }
 
         return `
           <tr>
             <td style="white-space:nowrap;">
-              <span class="fleet-dot ${dotCls}"></span>
               <button type="button" class="loco-clickable-name" onclick="openLocoCardFromFleet('${esc(it.number)}')" title="Открыть карточку локомотива">${esc(it.label)}</button>
             </td>
             <td>${kpHtml}</td>
@@ -3552,23 +3570,41 @@
       `;
     }
 
+    function renderFleetAggregatesCompact(aggregates) {
+      if (!aggregates.length) return '';
+      const btns = aggregates.map(it => {
+        const sub = (it.kp_date && it.kp_date !== '—') ? ` · КП ${esc(it.kp_date)}` : '';
+        return `<button type="button" class="fleet-agg-btn" onclick="openLocoCardFromFleet('${esc(it.number)}')" title="Открыть карточку">${esc(it.label)}${sub}</button>`;
+      }).join('');
+      return `
+        <div class="fleet-agg-box">
+          <div class="fleet-group-title" style="margin:0;">Тяговые агрегаты <span style="font-weight:600; color:#94a3b8;">(${aggregates.length})</span></div>
+          <div class="fleet-agg-list">${btns}</div>
+        </div>
+      `;
+    }
+
     function renderFleetSummary() {
       const data = fleetSummaryCache;
       const body = document.getElementById('fleetSummaryBody');
       const chipsEl = document.getElementById('fleetSummaryChips');
       if (!data || !body) return;
 
+      const allItems = data.items || [];
+      const dieselTotal = allItems.filter(it => it.is_diesel).length;
+
       if (chipsEl) {
-        chipsEl.innerHTML = [
-          `<span class="loco-chip">Всего: <strong>${esc(data.total)}</strong></span>`,
-          data.kp_overdue ? `<span class="loco-pill loco-pill-danger">КП просрочено: ${data.kp_overdue}</span>` : `<span class="loco-pill loco-pill-ok">КП в норме</span>`,
-          data.repairs_overdue ? `<span class="loco-pill loco-pill-danger">Ремонты просрочено: ${data.repairs_overdue}</span>` : '',
-          data.alsn_overdue ? `<span class="loco-pill loco-pill-danger">АЛСН просрочено: ${data.alsn_overdue}</span>` : '',
-        ].filter(Boolean).join('');
+        const stats = [
+          `Тепловозов: <strong>${dieselTotal}</strong>`,
+          data.kp_overdue ? `КП просрочено: <strong class="fleet-st-danger">${data.kp_overdue}</strong>` : `КП: <strong class="fleet-st-ok">норма</strong>`,
+          data.repairs_overdue ? `Ремонты просрочено: <strong class="fleet-st-danger">${data.repairs_overdue}</strong>` : `Ремонты: <strong class="fleet-st-ok">норма</strong>`,
+          data.alsn_overdue ? `АЛСН просрочено: <strong class="fleet-st-danger">${data.alsn_overdue}</strong>` : `АЛСН: <strong class="fleet-st-ok">норма</strong>`,
+        ];
+        chipsEl.innerHTML = `<span style="font-size:13px; color:#334155;">${stats.join(' &nbsp;·&nbsp; ')}</span>`;
       }
 
       const onlyIssues = !!document.getElementById('fleetOnlyIssues')?.checked;
-      const items = (data.items || []).filter(it => !onlyIssues || it.has_issue);
+      const items = allItems.filter(it => !onlyIssues || it.has_issue);
 
       if (!items.length) {
         body.innerHTML = '<div style="text-align:center; padding:28px; color:#15803d; font-weight:600;">✅ По выбранному фильтру замечаний по парку нет.</div>';
@@ -3580,7 +3616,7 @@
 
       body.innerHTML =
         renderFleetTableBlock('Тепловозы', diesels) +
-        renderFleetTableBlock('Тяговые агрегаты', aggregates);
+        renderFleetAggregatesCompact(aggregates);
     }
 
     // Регистрация Service Worker для поддержки установки РТПС как PWA на смартфоне
