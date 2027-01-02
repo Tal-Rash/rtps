@@ -568,9 +568,10 @@ def get_locomotive_card(number: str, db_path: Path | None = None) -> dict:
 
 
 def get_fleet_summary(db_path: Path | None = None) -> dict:
-    """Формирует сводную таблицу состояния всего парка локомотивов (КП, ремонты, АЛСН)."""
+    """Формирует сводную таблицу состояния всего парка локомотивов за один проход по БД (без N+1 запросов)."""
     c_db = db_path or DEFAULT_COMMON_DB
     today = dt.date.today()
+    end_of_next_month = get_end_of_next_month(today)
     locos = list_active_locomotives(c_db)
     items: list[dict] = []
 
@@ -579,29 +580,235 @@ def get_fleet_summary(db_path: Path | None = None) -> dict:
     rep_overdue = 0
     alsn_overdue = 0
 
+    if not c_db.exists() or not locos:
+        return {
+            "today_str": today.strftime("%d.%m.%Y"),
+            "total": 0,
+            "kp_overdue": 0,
+            "kp_upcoming": 0,
+            "repairs_overdue": 0,
+            "alsn_overdue": 0,
+            "items": [],
+        }
+
+    # Словари для однопроходной агрегации по номеру локомотива
+    kp_last_by_loco: dict[str, dt.date] = {}
+    next_sched_by_loco: dict[str, dict] = {}
+    alsn_stats_by_loco: dict[str, dict] = {}
+
+    with connect_sqlite(c_db) as conn:
+        conn.row_factory = None
+        cur = conn.cursor()
+        existing_tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+
+        # 1. Последние даты замеров КП по всем локомотивам одним запросом
+        if "archive_data" in existing_tables:
+            for l_num, l_date in cur.execute(
+                """
+                SELECT locomotive, MAX(measurement_date)
+                FROM archive_data
+                WHERE TRIM(COALESCE(locomotive, '')) <> '' AND TRIM(COALESCE(measurement_date, '')) <> ''
+                GROUP BY locomotive
+                """
+            ).fetchall():
+                parsed = parse_alsn_date(str(l_date or "").strip()[:10])
+                if parsed:
+                    kp_last_by_loco[str(l_num).strip()] = parsed
+
+        # 2. Ближайшие плановые ремонты из «Графика ремонтов» (единый проход)
+        if "repair_schedule" in existing_tables:
+            target_y = _resolve_repair_schedule_year(cur, existing_tables, today)
+            if target_y is not None:
+                sched_rows = cur.execute("SELECT r, k, v FROM repair_schedule WHERE y=? ORDER BY r, k", (target_y,)).fetchall()
+                col_codes = list(_PPR_SCHEDULE_DEFAULT_CODES)
+                per_series: list[str] = []
+                per_values: list[list[str]] = []
+                objects: dict[int, dict] = {}
+                for r_raw, k_raw, v_raw in sched_rows:
+                    idx = int(r_raw)
+                    key, val = str(k_raw or ""), str(v_raw or "")
+                    if idx == -1 and key.startswith("col_"):
+                        try:
+                            cidx = int(key[4:])
+                            if 0 <= cidx < len(col_codes) and val:
+                                col_codes[cidx] = _normalize_ppr_code(val)
+                        except ValueError:
+                            pass
+                        continue
+                    if idx >= 0 and key.startswith("periodicity_series_"):
+                        try:
+                            pi = int(key.split("_")[-1])
+                            while len(per_series) <= pi:
+                                per_series.append("")
+                            per_series[pi] = val
+                        except ValueError:
+                            pass
+                        continue
+                    if idx >= 0 and key.startswith("periodicity_val_"):
+                        parts = key.split("_")
+                        if len(parts) == 4:
+                            try:
+                                pr, pc = int(parts[2]), int(parts[3])
+                                while len(per_values) <= pr:
+                                    per_values.append([""] * 5)
+                                if 0 <= pc < 5:
+                                    per_values[pr][pc] = val
+                            except ValueError:
+                                pass
+                        continue
+                    if idx < 0:
+                        continue
+                    obj = objects.setdefault(idx, {"series": "", "number": "", "kr_plan": "", "kr_fact": "", "plan": {}, "fact": {}})
+                    if key in ("series", "number", "kr_plan", "kr_fact"):
+                        obj[key] = val
+                    elif key.startswith("plan_"):
+                        try:
+                            obj["plan"][int(key[5:])] = val
+                        except ValueError:
+                            pass
+                    elif key.startswith("fact_"):
+                        try:
+                            obj["fact"][int(key[5:])] = val
+                        except ValueError:
+                            pass
+
+                def _pm(code: str, ser_name: str) -> float:
+                    if not per_values:
+                        return 0.0
+                    tk = _ppr_series_key(ser_name)
+                    ri = 0
+                    for si, sn in enumerate(per_series):
+                        if _ppr_series_key(sn) == tk and tk:
+                            ri = si
+                            break
+                    rv = per_values[ri] if ri < len(per_values) else []
+                    ci = {"ТР1": 0, "ТР2": 1, "ТР3": 2, "СР": 3, "КР": 4}.get(_normalize_ppr_code(code))
+                    if ci is None or ci >= len(rv):
+                        return 0.0
+                    num_v = _to_float(rv[ci])
+                    return num_v if (num_v and num_v > 0) else 0.0
+
+                for obj in objects.values():
+                    o_num = obj["number"].strip()
+                    if not o_num:
+                        continue
+                    ser_n = obj["series"].strip()
+                    kr_f = parse_alsn_date(obj["kr_fact"])
+                    kr_p = kr_f or parse_alsn_date(obj["kr_plan"])
+                    src = kr_f or kr_p
+                    steps: list[tuple[str, dt.date | None, dt.date | None]] = [("КР", kr_p, kr_f)]
+                    for cidx, code in enumerate(col_codes):
+                        pm_val = _pm(code, ser_n)
+                        fac = _ppr_code_factor(code)
+                        derived = _ppr_add_months(src, pm_val * fac) if (src and pm_val > 0 and fac > 0) else None
+                        p_dt = derived or parse_alsn_date(obj["plan"].get(cidx, ""))
+                        f_dt = parse_alsn_date(obj["fact"].get(cidx, ""))
+                        steps.append((code, p_dt, f_dt))
+                        src = f_dt or p_dt or src
+                    last_f = max((si for si, (_, _, fd) in enumerate(steps) if fd is not None), default=-1)
+                    for si in range(last_f + 1, len(steps)):
+                        code, p_dt, f_dt = steps[si]
+                        if p_dt is not None and f_dt is None:
+                            diff = (p_dt - today).days
+                            status = "overdue" if diff < 0 else ("upcoming" if p_dt <= end_of_next_month else "ok")
+                            next_sched_by_loco[o_num] = {
+                                "code": code,
+                                "date_str": p_dt.strftime("%d.%m.%Y"),
+                                "status": status,
+                                "rel_text": f"просрочен на {abs(diff)} дн." if diff < 0 else (f"через {diff} дн." if diff <= 60 else f"через {round(diff / 30)} мес."),
+                            }
+                            break
+
+        # 3. Приборы безопасности АЛСН (единый проход по складу и привязкам)
+        loco_tbl = "alsn_locomotives" if "alsn_locomotives" in existing_tables else ("locomotives" if "locomotives" in existing_tables else "")
+        wh_tbl = "alsn_warehouse" if "alsn_warehouse" in existing_tables else ("warehouse" if "warehouse" in existing_tables else "")
+        if loco_tbl:
+            wh_map: dict[tuple[str, str], tuple[str, int]] = {}
+            if wh_tbl:
+                wh_cols = [r[1] for r in cur.execute(f"PRAGMA table_info({wh_tbl})").fetchall()]
+                has_rep = "in_repair" in wh_cols
+                sel = "type, number, COALESCE(next_verification_date, '')" + (", COALESCE(in_repair, 0)" if has_rep else "")
+                for wr in cur.execute(f"SELECT {sel} FROM {wh_tbl}").fetchall():
+                    dt_t = str(wr[0] or "").strip().lower()
+                    dt_n = str(wr[1] or "").strip().lower()
+                    if not dt_n:
+                        continue
+                    cn = dt_n.lstrip("0") or "0"
+                    in_r = 1 if (has_rep and wr[3] in (1, "1", True, "true", "True")) else 0
+                    val = (str(wr[2] or "").strip(), in_r)
+                    if dt_t:
+                        wh_map[(dt_t, dt_n)] = val
+                        wh_map[(dt_t, cn)] = val
+                    wh_map[("*", dt_n)] = val
+                    wh_map[("*", cn)] = val
+
+            for l_num_raw, dev_json in cur.execute(f"SELECT number, devices_json FROM {loco_tbl}").fetchall():
+                l_num = str(l_num_raw or "").strip()
+                if not l_num:
+                    continue
+                try:
+                    devs = json.loads(dev_json or "[]")
+                except Exception:
+                    devs = []
+                tot, over, upc = 0, 0, 0
+                for d in devs:
+                    if not isinstance(d, dict):
+                        continue
+                    dtype = str(d.get("type") or "").strip()
+                    dnum = str(d.get("number") or "").strip()
+                    if not dtype and not dnum:
+                        continue
+                    tot += 1
+                    lk_t, lk_n = dtype.lower(), dnum.lower()
+                    lk_nc = lk_n.lstrip("0") or "0"
+                    wh = wh_map.get((lk_t, lk_n)) or wh_map.get((lk_t, lk_nc)) or wh_map.get(("*", lk_n)) or wh_map.get(("*", lk_nc))
+                    if wh and wh[1]:
+                        continue
+                    next_dt = parse_alsn_date(wh[0]) if wh else None
+                    if next_dt:
+                        if next_dt < today:
+                            over += 1
+                        elif next_dt <= end_of_next_month:
+                            upc += 1
+                alsn_stats_by_loco[l_num] = {"total": tot, "overdue": over, "upcoming": upc}
+
+    # Собираем итоговые строки по всем активным локомотивам
     for loco in locos:
-        card = get_locomotive_card(loco["number"], c_db)
-        kp = card.get("kp") or {}
-        rep = card.get("repairs") or {}
-        alsn = card.get("alsn") or {}
+        num = loco["number"]
+        is_diesel = bool(loco.get("is_diesel"))
+        last_dt = kp_last_by_loco.get(num)
+        kp_date = last_dt.strftime("%d.%m.%Y") if last_dt else "—"
+        kp_limit = ""
+        if last_dt:
+            if is_diesel:
+                limit_dt = last_dt + dt.timedelta(days=KP_RECHECK_DAYS)
+                kp_limit = limit_dt.strftime("%d.%m.%Y")
+                if limit_dt < today:
+                    kp_status = "overdue"
+                    kp_text = f"Просрочен на {(today - limit_dt).days} дн."
+                    kp_overdue += 1
+                elif limit_dt <= end_of_next_month:
+                    rem = (limit_dt - today).days
+                    kp_status = "upcoming"
+                    kp_text = "Сегодня крайний срок" if rem == 0 else f"Осталось {rem} дн."
+                    kp_upcoming += 1
+                else:
+                    kp_status = "ok"
+                    kp_text = f"В норме (до {kp_limit})"
+            else:
+                kp_status = "ok"
+                kp_text = "Тяговый агрегат (без 30-дн. регламента)"
+        else:
+            kp_status = "none"
+            kp_text = "Нет замеров"
 
-        kp_status = kp.get("deadline_status") or "none"
-        if kp_status == "overdue":
-            kp_overdue += 1
-        elif kp_status == "upcoming":
-            kp_upcoming += 1
-
-        # Выбираем ближайший ремонт: приоритет графику ремонтов, иначе ближайший месячный ППР
-        next_rep = rep.get("next_schedule")
-        if not next_rep and rep.get("upcoming_monthly"):
-            next_rep = rep["upcoming_monthly"][0]
+        next_rep = next_sched_by_loco.get(num)
         rep_status = (next_rep or {}).get("status") or "none"
         if rep_status == "overdue":
             rep_overdue += 1
 
-        a_over = int(alsn.get("overdue_count") or 0)
-        a_up = int(alsn.get("upcoming_count") or 0)
-        a_tot = len(alsn.get("devices") or [])
+        a_stat = alsn_stats_by_loco.get(num) or {"total": 0, "overdue": 0, "upcoming": 0}
+        a_tot, a_over, a_up = a_stat["total"], a_stat["overdue"], a_stat["upcoming"]
         if a_over > 0:
             alsn_overdue += 1
             a_status = "overdue"
@@ -619,15 +826,15 @@ def get_fleet_summary(db_path: Path | None = None) -> dict:
         has_issue = (kp_status in ("overdue", "upcoming")) or (rep_status in ("overdue", "upcoming")) or (a_status in ("overdue", "upcoming"))
 
         items.append({
-            "number": loco["number"],
+            "number": num,
             "series": loco["series"],
             "label": loco["label"],
             "inv": loco.get("inv") or "",
-            "is_diesel": bool(loco.get("is_diesel")),
-            "kp_date": kp.get("last_date_str") or "—",
-            "kp_limit": kp.get("limit_date_str") or "",
+            "is_diesel": is_diesel,
+            "kp_date": kp_date,
+            "kp_limit": kp_limit,
             "kp_status": kp_status,
-            "kp_text": kp.get("deadline_text") or "Нет замеров",
+            "kp_text": kp_text,
             "rep_code": (next_rep or {}).get("code") or "—",
             "rep_date": (next_rep or {}).get("date_str") or "",
             "rep_status": rep_status,

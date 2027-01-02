@@ -153,10 +153,49 @@ def init_db() -> None:
                         "UPDATE users SET allowed_modules=? WHERE id=?",
                         (normalize_admin_modules(allowed_modules), user_id),
                     )
+            # Автоочистка старых записей журналов при старте (храним последние 5000 записей)
+            _prune_old_logs_conn(conn, max_rows=5000)
     except Exception as e:
         print("Ошибка инициализации БД:", e)
 
+
+def _prune_old_logs_conn(conn: sqlite3.Connection, max_rows: int = 5000) -> None:
+    """Удаляет самые старые записи из login_logs и save_audit_logs сверх лимита max_rows."""
+    for tbl in ("login_logs", "save_audit_logs"):
+        try:
+            cnt = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+            if cnt and cnt > max_rows:
+                conn.execute(
+                    f"DELETE FROM {tbl} WHERE id NOT IN (SELECT id FROM {tbl} ORDER BY id DESC LIMIT ?)",
+                    (max_rows,),
+                )
+        except Exception:
+            pass
+
+
+def ensure_common_db_indexes() -> None:
+    """Создаёт индексы в common_database.db для ускорения выборок просрочек, сводок и карточек."""
+    if not COMMON_DB_FILE.exists():
+        return
+    try:
+        with connect_sqlite(COMMON_DB_FILE) as conn:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            index_defs = [
+                ("archive_data", "CREATE INDEX IF NOT EXISTS idx_archive_loco_date ON archive_data (locomotive, measurement_date)"),
+                ("repairs", "CREATE INDEX IF NOT EXISTS idx_repairs_yt ON repairs (y, t)"),
+                ("timesheet", "CREATE INDEX IF NOT EXISTS idx_timesheet_ym_tab ON timesheet (y, m, tab_num)"),
+                ("employees", "CREATE INDEX IF NOT EXISTS idx_employees_ytab ON employees (y, tab_num)"),
+                ("employee_trainings", "CREATE INDEX IF NOT EXISTS idx_emp_trainings_tab ON employee_trainings (tab_num)"),
+            ]
+            for tbl, ddl in index_defs:
+                if tbl in tables:
+                    conn.execute(ddl)
+    except Exception as exc:
+        print(f"[indexes] Ошибка создания индексов: {exc}")
+
+
 init_db()
+ensure_common_db_indexes()
 
 @app.get("/_version")
 async def version():
@@ -250,6 +289,60 @@ HELP_MODAL_JS = """
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') sendRtpsHeartbeat();
     });
+  }
+
+  // Аккуратная подсказка в модулях с сотрудниками, если локальный файл ПДн не загружен в браузер
+  function checkLocalPdnNotice() {
+    try {
+      const path = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '/';
+      const needsPdn = path.startsWith('/tabel') || path.startsWith('/otpusk') || path.startsWith('/edu');
+      if (!needsPdn) return;
+      if (sessionStorage.getItem('rtps_pdn_banner_dismissed') === '1') return;
+      const raw1 = localStorage.getItem('rtps_emp_dict');
+      const raw2 = localStorage.getItem('rtps_employees_full_dict');
+      const hasPdn = (raw1 && raw1.length > 4) || (raw2 && raw2.length > 4);
+      if (hasPdn || document.getElementById('rtpsPdnNoticeBanner')) return;
+
+      const bar = document.createElement('div');
+      bar.id = 'rtpsPdnNoticeBanner';
+      bar.style.cssText = [
+        'position:sticky',
+        'top:0',
+        'z-index:9990',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        'gap:10px',
+        'flex-wrap:wrap',
+        'padding:7px 14px',
+        'background:#fffbeb',
+        'border-bottom:1px solid #fde68a',
+        'color:#92400e',
+        'font-family:Segoe UI, Arial, sans-serif',
+        'font-size:13px',
+        'line-height:1.35'
+      ].join(';');
+      bar.innerHTML = [
+        '<span>⚠️ Локальный файл ПДн не загружен в этот браузер — вместо ФИО отображаются коды.</span>',
+        '<a href="/spravochnik" style="color:#1d4ed8;font-weight:700;text-decoration:none;padding:2px 9px;border-radius:6px;background:#eff6ff;border:1px solid #bfdbfe;">Загрузить в Справочнике &rarr;</a>',
+        '<button type="button" aria-label="Скрыть" style="background:none;border:0;color:#92400e;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;">&times;</button>'
+      ].join('');
+      const closeBtn = bar.querySelector('button');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function () {
+          sessionStorage.setItem('rtps_pdn_banner_dismissed', '1');
+          bar.remove();
+        });
+      }
+      if (document.body) {
+        document.body.insertBefore(bar, document.body.firstChild);
+      }
+    } catch (_) {}
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', checkLocalPdnNotice);
+  } else {
+    checkLocalPdnNotice();
   }
 })();
 """
@@ -353,6 +446,7 @@ def msk_now() -> dt.datetime:
 # Интервал (сек), в течение которого пользователь считается онлайн, и пауза между записями визитов
 ONLINE_WINDOW_SECONDS = 180
 VISIT_LOG_COOLDOWN_SECONDS = 1800
+_LAST_LOG_PRUNE_TS = 0
 
 
 def _resolve_module_name(path_str: str) -> str:
@@ -418,6 +512,11 @@ def _record_user_activity(user_name: str, module_name: str, force_event_type: st
                     "INSERT INTO login_logs (user_name, login_time, event_type, module_name) VALUES (?, ?, ?, ?)",
                     (clean_name, now_str, ev_type, mod),
                 )
+                # Периодическая автоочистка журналов (не чаще раза в час)
+                global _LAST_LOG_PRUNE_TS
+                if now_ts - _LAST_LOG_PRUNE_TS >= 3600:
+                    _LAST_LOG_PRUNE_TS = now_ts
+                    _prune_old_logs_conn(conn, max_rows=5000)
     except Exception as exc:
         print(f"[presence] Ошибка записи активности: {exc}")
 

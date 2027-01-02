@@ -1903,6 +1903,52 @@ function closeMonthSummaryModal() {
   if (modal) modal.style.display = "none";
 }
 
+// Выгрузка таблицы «Итоги месяца» в Excel (.xlsx) с уже расшифрованными ФИО из DOM
+function exportMonthSummaryExcel() {
+  if (typeof XLSX === "undefined") {
+    alert("Библиотека Excel не загружена");
+    return;
+  }
+  const table = document.querySelector("#monthSummaryBody table");
+  if (!table) return;
+
+  const year = appState ? appState.year : "";
+  const month = appState ? parseInt(appState.month, 10) : 0;
+  const monthNames = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+  const mName = monthNames[month] || String(month || "");
+
+  const rows = [];
+  table.querySelectorAll("tr").forEach((tr) => {
+    const cells = [];
+    tr.querySelectorAll("th, td").forEach((td) => {
+      const colspan = parseInt(td.getAttribute("colspan") || "1", 10);
+      const txt = (td.innerText || "").trim();
+      const numVal = /^-?\d+(?:,\d+)?$/.test(txt) ? parseFloat(txt.replace(",", ".")) : null;
+      cells.push(numVal !== null ? numVal : txt);
+      for (let i = 1; i < colspan; i++) cells.push("");
+    });
+    if (cells.length) rows.push(cells);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"] = [
+    { wch: 5 },
+    { wch: 24 },
+    { wch: 30 },
+    { wch: 8 },
+    { wch: 9 },
+    { wch: 9 },
+    { wch: 6 },
+    { wch: 8 },
+    { wch: 8 },
+    { wch: 7 },
+    { wch: 7 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `${mName}_${year}`.slice(0, 31));
+  XLSX.writeFile(wb, `Итоги_табеля_${mName}_${year}.xlsx`);
+}
+
 document.addEventListener("keydown", function (ev) {
   if (ev.key === "Escape") {
     const m = document.getElementById("monthSummaryModal");
