@@ -3559,6 +3559,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const oDays = stats.other_days || 0;
             const oPct = stats.other_pct || 0;
 
+            // Правильное склонение слова «раз» (1 раз, 2 раза, 5 раз)
+            const fmtTimes = (n) => {
+                const mod100 = Math.abs(n) % 100;
+                const mod10 = mod100 % 10;
+                if (mod100 >= 11 && mod100 <= 14) return `${n} раз`;
+                if (mod10 >= 2 && mod10 <= 4) return `${n} раза`;
+                return `${n} раз`;
+            };
+
             const rowStyle = isExcluded ? 'background: #f8fafc; border-bottom: 1px solid #e2e8f0;' : 'border-bottom: 1px solid #e2e8f0;';
             const cellBg = isExcluded ? 'background: #f8fafc;' : 'background: #ffffff;';
 
@@ -3574,20 +3583,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 <td class="col-sticky-2" style="position: sticky; left: 240px; ${cellBg} z-index: 5; border-right: 2px solid #cbd5e1; text-align: center; font-weight: 600; color: #334155;">
                     ${vDays}
                 </td>
-                <td style="text-align: center; background: #fff5f5; border-right: 1px solid #fee2e2; font-weight: 600;">
-                    ${sCnt > 0 ? `<span style="color: #b71c1c; background: #ffcdd2; padding: 3px 8px; border-radius: 4px; font-size: 0.84rem; display: inline-block;" title="Летних дней за ${periodText}: ${sDays} (${sPct}%)">${sCnt} раз (${sPct}%)</span>` : '<span style="color:#cbd5e1;">0%</span>'}
+                <td style="text-align: center; background: #fff5f5; border-right: 1px solid #fee2e2; padding: 6px 8px;" title="Летних дней за ${periodText}: ${sDays} дн. (${fmtTimes(sCnt)}, ${sPct}%)">
+                    ${sDays > 0 || sCnt > 0
+                        ? `<div style="font-weight: 700; color: #b71c1c; font-size: 0.92rem; line-height: 1.2;">${sDays} дн.</div>
+                           <div style="font-size: 0.76rem; color: #991b1b; opacity: 0.85; margin-top: 2px; white-space: nowrap;">${fmtTimes(sCnt)} · ${sPct}%</div>`
+                        : '<span style="color:#cbd5e1;">—</span>'}
                 </td>
-                <td style="text-align: center; background: #f0f9ff; border-right: 1px solid #e0f2fe; font-weight: 600;">
-                    ${wCnt > 0 ? `<span style="color: #0277bd; background: #bae6fd; padding: 3px 8px; border-radius: 4px; font-size: 0.84rem; display: inline-block;" title="Зимних дней за ${periodText}: ${wDays} (${wPct}%)">${wCnt} раз (${wPct}%)</span>` : '<span style="color:#cbd5e1;">0%</span>'}
+                <td style="text-align: center; background: #f0f9ff; border-right: 1px solid #e0f2fe; padding: 6px 8px;" title="Зимних дней за ${periodText}: ${wDays} дн. (${fmtTimes(wCnt)}, ${wPct}%)">
+                    ${wDays > 0 || wCnt > 0
+                        ? `<div style="font-weight: 700; color: #0369a1; font-size: 0.92rem; line-height: 1.2;">${wDays} дн.</div>
+                           <div style="font-size: 0.76rem; color: #075985; opacity: 0.85; margin-top: 2px; white-space: nowrap;">${fmtTimes(wCnt)} · ${wPct}%</div>`
+                        : '<span style="color:#cbd5e1;">—</span>'}
                 </td>
-                <td style="text-align: center; background: #fafafa; border-right: 2px solid #cbd5e1;">
-                    ${oCnt > 0 ? `<span style="color: #334155; font-size: 0.84rem;" title="Демисезонных дней за ${periodText}: ${oDays} (${oPct}%)">${oCnt} раз (${oPct}%)</span>` : '<span style="color:#cbd5e1;">0%</span>'}
+                <td style="text-align: center; background: #fafafa; border-right: 2px solid #cbd5e1; padding: 6px 8px;" title="Демисезонных дней за ${periodText}: ${oDays} дн. (${fmtTimes(oCnt)}, ${oPct}%)">
+                    ${oDays > 0 || oCnt > 0
+                        ? `<div style="font-weight: 700; color: #334155; font-size: 0.92rem; line-height: 1.2;">${oDays} дн.</div>
+                           <div style="font-size: 0.76rem; color: #64748b; margin-top: 2px; white-space: nowrap;">${fmtTimes(oCnt)} · ${oPct}%</div>`
+                        : '<span style="color:#cbd5e1;">—</span>'}
                 </td>
             `;
 
             years.forEach(y => {
                 const yearItems = history[String(y)] || [];
-                bodyHtml += `<td style="padding: 4px; text-align: center; vertical-align: middle; min-width: 90px; border-right: 1px solid #f1f5f9;">`;
+                bodyHtml += `<td style="padding: 4px; text-align: center; vertical-align: middle; min-width: 96px; border-right: 1px solid #f1f5f9;">`;
 
                 if (yearItems.length === 0) {
                     bodyHtml += `<span style="color: #cbd5e1; font-size: 0.8rem;">—</span>`;
@@ -3598,7 +3616,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         const season = item.season;
                         const startDate = formatDateRu(item.start);
                         const endDate = formatDateRu(item.end);
-                        const days = item.days ? `${item.days} дн.` : '';
+                        const daysNum = item.days ? Number(item.days) : 0;
+                        const days = daysNum ? `${daysNum} дн.` : '';
                         const tooltip = `${startDate} — ${endDate} (${days})`.trim();
 
                         let badgeStyle = 'background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;';
@@ -3611,8 +3630,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
 
                         bodyHtml += `
-                            <span title="${tooltip}" style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.82rem; cursor: pointer; text-transform: lowercase; min-width: 52px; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,0.05); ${badgeStyle}">
-                                ${mName}
+                            <span title="${tooltip}" style="display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 0.8rem; cursor: pointer; text-transform: lowercase; min-width: 68px; text-align: center; white-space: nowrap; box-shadow: 0 1px 2px rgba(0,0,0,0.05); ${badgeStyle}">
+                                ${mName}${daysNum ? ` · ${daysNum}` : ''}
                             </span>
                         `;
                     });
