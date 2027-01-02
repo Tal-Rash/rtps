@@ -291,6 +291,8 @@ def get_locomotive_card(number: str, db_path: Path | None = None) -> dict:
                 kp_block["summary_status"] = worst_overall if pairs_out else "none"
 
         # --- 2. Ремонты (График ремонтов + месячный график ППР) ---
+        schedule_facts: list[tuple[dt.date, dt.date, str]] = []
+        facts_all: list[tuple[dt.date, dt.date, str]] = []
         if "repair_schedule" in existing_tables:
             years = [int(r[0]) for r in cur.execute("SELECT DISTINCT y FROM repair_schedule ORDER BY y DESC").fetchall() if r[0] is not None]
             target_y = today.year if today.year in years else (years[0] if years else None)
@@ -388,6 +390,11 @@ def get_locomotive_card(number: str, db_path: Path | None = None) -> dict:
                         f_dt = parse_alsn_date(obj["fact"].get(cidx, ""))
                         steps.append((code, p_dt, f_dt))
                         src = f_dt or p_dt or src
+                    # Сохраняем фактические даты крупных ремонтов из «Графика ремонтов»
+                    for st_code, _p_dt, st_f_dt in steps:
+                        if st_f_dt is not None:
+                            norm_c = _normalize_ppr_code(st_code) or st_code
+                            schedule_facts.append((st_f_dt, st_f_dt, norm_c))
                     last_f = max((si for si, (_, _, fd) in enumerate(steps) if fd is not None), default=-1)
                     for si in range(last_f + 1, len(steps)):
                         code, p_dt, f_dt = steps[si]
@@ -414,7 +421,6 @@ def get_locomotive_card(number: str, db_path: Path | None = None) -> dict:
             for yv, mn, tt, ri, ci, vv in rep_rows:
                 grid.setdefault((int(yv), str(mn), str(tt), int(ri)), {})[int(ci)] = str(vv or "")
 
-            facts_all: list[tuple[dt.date, dt.date, str]] = []
             plans_to3: list[tuple[dt.date, dt.date, str]] = []
 
             for (yv, mn, tt, _ri), cols in grid.items():
@@ -453,14 +459,20 @@ def get_locomotive_card(number: str, db_path: Path | None = None) -> dict:
                 if prev_code:
                     _push(prev_code, s_d, max_d)
 
-            # Последние 5 фактических ремонтов (приоритет крупным, начиная с ТО2/ТО)
-            facts_all.sort(key=lambda x: x[0], reverse=True)
+            # Оставляем по одному самому последнему выполненному ремонту каждого вида (из ППР и Графика ремонтов)
+            latest_by_code: dict[str, tuple[dt.date, dt.date]] = {}
+            for s_dt, e_dt, code in facts_all + schedule_facts:
+                prev = latest_by_code.get(code)
+                if prev is None or (e_dt, s_dt) > (prev[1], prev[0]):
+                    latest_by_code[code] = (s_dt, e_dt)
+            code_order = {"ТО2": 1, "ТО": 2, "ТО3": 3, "ТР": 4, "ТР1": 5, "ТР2": 6, "ТР3": 7, "СР": 8, "КР": 9}
+            ordered_facts = sorted(latest_by_code.items(), key=lambda kv: (code_order.get(kv[0], 99), kv[0]))
             repairs_block["recent_facts"] = [
                 {
                     "code": code,
                     "date_str": s_dt.strftime("%d.%m.%Y") if s_dt == e_dt else f"{s_dt.strftime('%d.%m.%Y')}–{e_dt.strftime('%d.%m.%Y')}",
                 }
-                for s_dt, e_dt, code in facts_all[:6]
+                for code, (s_dt, e_dt) in ordered_facts
             ]
 
             # Ближайшие/просроченные плановые ТО3 (без факта ТО3+)
