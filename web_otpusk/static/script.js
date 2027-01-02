@@ -3428,27 +3428,38 @@ document.addEventListener('DOMContentLoaded', () => {
         const other_pct = total_days > 0 ? Math.round((other_days / total_days * 100) * 10) / 10 : 0.0;
 
         // Справедливый расчёт приоритета на ЛЕТО и на ЗИМУ:
-        // основа — реальный баланс летних и зимних дней (%), давность даёт мягкую поправку (+3 за год, макс. +12)
+        // 1) жёсткое правило ротации: >= 3 лет без лета (при стаже >= 3 лет в периоде) -> автоматический 1-й приоритет на Лето;
+        // 2) для остальных — реальный баланс летних/зимних дней (%) + мягкая поправка на давность (+3/год, макс. +12)
         const years_since_summer = worked_years === 0
             ? 0
-            : (last_summer_year !== null ? Math.max(0, eY - last_summer_year) : Math.min(worked_years, 4));
+            : (last_summer_year !== null ? Math.max(0, eY - last_summer_year) : worked_years);
         const years_since_winter = worked_years === 0
             ? 0
-            : (last_winter_year !== null ? Math.max(0, eY - last_winter_year) : Math.min(worked_years, 4));
+            : (last_winter_year !== null ? Math.max(0, eY - last_winter_year) : worked_years);
+
+        const had_summer_last_year = (last_summer_year !== null && last_summer_year === eY);
+        const needs_summer_by_3yr = (worked_years >= 3 && years_since_summer >= 3);
 
         let summer_score = 40;
         let winter_score = 40;
         if (worked_years > 0) {
-            summer_score = Math.round(((100 - summer_pct) * 0.6 + winter_pct * 0.6 + Math.min(years_since_summer, 4) * 3) * 10) / 10;
+            const summerBase = (100 - summer_pct) * 0.6 + winter_pct * 0.6 + Math.min(years_since_summer, 4) * 3;
+            summer_score = Math.round((summerBase + (needs_summer_by_3yr ? 30 : 0) - (had_summer_last_year ? 8 : 0)) * 10) / 10;
             winter_score = Math.round((summer_pct * 0.6 + (100 - winter_pct) * 0.6 + Math.min(years_since_winter, 4) * 3) * 10) / 10;
         }
 
         let rec_type = 'new';
         if (worked_years > 0) {
             const seasonBalance = summer_pct - winter_pct;
-            if (seasonBalance <= -10 || (summer_pct < 15 && years_since_summer >= 2)) rec_type = 'summer';
-            else if (seasonBalance >= 10 || (winter_pct < 15 && years_since_winter >= 2)) rec_type = 'winter';
-            else rec_type = 'balanced';
+            if (needs_summer_by_3yr) {
+                rec_type = 'summer';
+            } else if (!had_summer_last_year && (seasonBalance <= -10 || (summer_pct < 15 && years_since_summer >= 2))) {
+                rec_type = 'summer';
+            } else if (seasonBalance >= 10 || (winter_pct < 15 && years_since_winter >= 2)) {
+                rec_type = 'winter';
+            } else {
+                rec_type = 'balanced';
+            }
         }
 
         let dominant_season = "balanced";
@@ -3466,6 +3477,8 @@ document.addEventListener('DOMContentLoaded', () => {
             last_winter_year,
             years_since_summer,
             years_since_winter,
+            needs_summer_by_3yr,
+            had_summer_last_year,
             summer_score,
             winter_score,
             rec_type,
@@ -3665,8 +3678,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             ? `<span style="font-size: 0.72rem; font-weight: 800; color: #64748b; margin-right: 4px;">#${empIdx + 1}</span>`
                             : '';
                         if (stats.rec_type === 'summer') {
+                            const subTxt = stats.needs_summer_by_3yr
+                                ? `${stats.years_since_summer} г. без лета`
+                                : (stats.last_summer_year ? 'лето: ' + stats.last_summer_year : 'без лета');
                             return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #b71c1c; font-weight: 700; font-size: 0.82rem;">Приоритет: Лето</span></div>` +
-                                   `<div style="font-size: 0.72rem; color: #64748b; margin-top: 1px;">${stats.last_summer_year ? 'лето: ' + stats.last_summer_year : 'без лета'}</div>`;
+                                   `<div style="font-size: 0.72rem; color: ${stats.needs_summer_by_3yr ? '#b91c1c; font-weight: 600' : '#64748b'}; margin-top: 1px;">${subTxt}</div>`;
                         }
                         if (stats.rec_type === 'winter') {
                             return `<div style="white-space: nowrap;">${rankBadge}<span style="color: #0369a1; font-weight: 700; font-size: 0.82rem;">Можно: Зима</span></div>` +
