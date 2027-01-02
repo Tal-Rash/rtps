@@ -27,6 +27,7 @@ from rtps_common import connect_sqlite, resolve_user_access, module_has_access, 
 from overdue import get_overdue_summary
 from locomotive_card import list_active_locomotives, get_locomotive_card, get_fleet_summary
 from employee_card import get_employee_card
+from calendar_events import get_upcoming_calendar
 
 DATA_DIR = ROOT / "data"
 SHARED_DATA_DIR = ROOT.parent / "data"
@@ -756,6 +757,20 @@ async def api_locomotives(request: Request):
         return Response(content='{"error":"Unauthorized"}', status_code=401, media_type="application/json")
     return Response(
         content=json.dumps({"locomotives": list_active_locomotives(COMMON_DB_FILE)}, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/calendar")
+async def api_calendar(request: Request, days: int = 30):
+    """Возвращает единую ленту предстоящих событий участка на ближайшие N дней."""
+    session = get_current_session(request)
+    if not session:
+        return Response(content='{"error":"Unauthorized"}', status_code=401, media_type="application/json")
+    data = get_upcoming_calendar(days, COMMON_DB_FILE)
+    return Response(
+        content=json.dumps(data, ensure_ascii=False),
         media_type="application/json",
         headers={"Cache-Control": "no-store"},
     )

@@ -1203,6 +1203,46 @@
     }
     .fleet-agg-btn:hover { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
 
+    /* Стили «Календаря участка» */
+    .cal-horizon-group { display: inline-flex; gap: 4px; background: #f1f5f9; padding: 3px; border-radius: 9px; }
+    .cal-horizon-btn {
+      padding: 5px 11px; border: 0; border-radius: 7px; background: transparent;
+      color: #475569; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .cal-horizon-btn.active { background: #276ef1; color: #fff; }
+    .cal-filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cal-chip-btn {
+      padding: 4px 10px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff;
+      color: #334155; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .cal-chip-btn.active { background: #eff6ff; border-color: #276ef1; color: #1d4ed8; }
+    .cal-day-block { margin-bottom: 12px; }
+    .cal-day-head {
+      display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+      background: #f1f5f9; border-radius: 8px; font-size: 13px; font-weight: 700; color: #0f172a;
+      margin-bottom: 6px;
+    }
+    .cal-day-head.is-today { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .cal-day-rel { font-size: 12px; font-weight: 600; color: #64748b; }
+    .cal-day-head.is-today .cal-day-rel { color: #276ef1; }
+    .cal-ev-list { display: flex; flex-direction: column; gap: 5px; }
+    .cal-ev-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff;
+    }
+    .cal-ev-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+    .cal-cat-tag {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .cal-cat-repairs { background: #eff6ff; color: #1d4ed8; }
+    .cal-cat-kp { background: #fef3c7; color: #b45309; }
+    .cal-cat-alsn { background: #f3e8ff; color: #7e22ce; }
+    .cal-cat-edu { background: #ecfdf5; color: #047857; }
+    .cal-cat-equipment { background: #f1f5f9; color: #334155; }
+    .cal-cat-vacation { background: #fce7f3; color: #be185d; }
+    .cal-ev-sub { font-size: 12px; color: #64748b; }
+
     /* Чистый печатный вид для карточек локомотива, сотрудника и сводки по парку */
     @media print {
       body * { visibility: hidden !important; }
@@ -1304,6 +1344,7 @@
           <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openLocoCardModal()">Карточка локомотива</button>
           <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openEmpCardModal()">Карточка сотрудника</button>
           <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openFleetSummaryModal()">Сводка по парку</button>
+          <button type="button" class="cards-menu-btn" role="menuitem" onclick="closeCardsMenu(); openCalendarModal(30)">Календарь участка</button>
         </div>
       </div>
     </div>
@@ -1435,6 +1476,37 @@
         <div style="display:flex; gap:8px;">
           <button class="btn-secondary" type="button" onclick="printCardModal('fleetSummaryModal')">🖨 Печать</button>
           <button class="btn-primary" type="button" onclick="closeFleetSummaryModal()">Закрыть</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модальное окно «Календарь участка» -->
+  <div id="calendarModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) closeCalendarModal()">
+    <div class="modal-card loco-modal-card" style="max-width:960px;" role="dialog" aria-modal="true" aria-labelledby="calendarModalTitle">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <h2 id="calendarModalTitle" style="margin:0; font-size:20px; font-weight:700;">Календарь участка</h2>
+          <span id="calendarPeriodLabel" style="font-size:13px; color:#64748b;"></span>
+        </div>
+        <button class="modal-close-btn" type="button" onclick="closeCalendarModal()" aria-label="Закрыть">&times;</button>
+      </div>
+      <div class="loco-toolbar" style="justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <div id="calendarFilterChips" class="cal-filter-chips"></div>
+        <div class="cal-horizon-group no-print">
+          <button type="button" class="cal-horizon-btn" data-days="7" onclick="openCalendarModal(7)">7 дней</button>
+          <button type="button" class="cal-horizon-btn active" data-days="30" onclick="openCalendarModal(30)">30 дней</button>
+          <button type="button" class="cal-horizon-btn" data-days="60" onclick="openCalendarModal(60)">60 дней</button>
+        </div>
+      </div>
+      <div id="calendarBody" class="loco-sections">
+        <div style="text-align:center; padding:30px; color:#64748b;">Загрузка событий...</div>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:12px; color:#64748b;">Ремонты (от ТО3), КП, АЛСН, обучение, оборудование и отпуска</span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-secondary" type="button" onclick="printCardModal('calendarModal')">🖨 Печать</button>
+          <button class="btn-primary" type="button" onclick="closeCalendarModal()">Закрыть</button>
         </div>
       </div>
     </div>
@@ -3183,6 +3255,8 @@
         if (em && em.style.display !== 'none') closeEmpCardModal();
         const fm = document.getElementById('fleetSummaryModal');
         if (fm && fm.style.display !== 'none') closeFleetSummaryModal();
+        const cm = document.getElementById('calendarModal');
+        if (cm && cm.style.display !== 'none') closeCalendarModal();
         const box = document.getElementById('quickSearchResults');
         if (box && box.style.display !== 'none') box.style.display = 'none';
         const adminMenu = document.getElementById('adminUserMenu');
@@ -3619,6 +3693,127 @@
       body.innerHTML =
         renderFleetTableBlock('Тепловозы', diesels) +
         renderFleetAggregatesCompact(aggregates);
+    }
+
+    // Логика модального окна «Календарь участка» (единая лента событий на 7 / 30 / 60 дней)
+    let calendarCache = null;
+    let calendarActiveCat = 'all';
+    let calendarDays = 30;
+
+    async function openCalendarModal(days = 30) {
+      calendarDays = days;
+      const modal = document.getElementById('calendarModal');
+      const body = document.getElementById('calendarBody');
+      if (!modal || !body) return;
+      modal.style.display = 'flex';
+      document.body.style.overflow = 'hidden';
+      document.querySelectorAll('#calendarModal .cal-horizon-btn').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.days) === Number(days));
+      });
+      body.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Загрузка событий...</div>';
+      try {
+        const res = await fetch('/api/calendar?days=' + encodeURIComponent(days), { cache: 'no-store' });
+        if (!res.ok) throw new Error('Ошибка сервера');
+        calendarCache = await res.json();
+        renderCalendarModal();
+      } catch (err) {
+        body.innerHTML = `<div style="text-align:center; padding:24px; color:#b91c1c;">Не удалось загрузить календарь: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function closeCalendarModal() {
+      const modal = document.getElementById('calendarModal');
+      if (modal) {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
+    }
+
+    function setCalendarCategory(cat) {
+      calendarActiveCat = cat;
+      renderCalendarModal();
+    }
+
+    function openLocoFromCalendar(num) {
+      closeCalendarModal();
+      openLocoCardModal(num);
+    }
+
+    function openEmpFromCalendar(empKey) {
+      closeCalendarModal();
+      openEmpCardModal(empKey);
+    }
+
+    function renderCalendarModal() {
+      const data = calendarCache;
+      const body = document.getElementById('calendarBody');
+      const chipsEl = document.getElementById('calendarFilterChips');
+      const perEl = document.getElementById('calendarPeriodLabel');
+      if (!data || !body) return;
+
+      if (perEl) perEl.textContent = `${data.today_str} — ${data.end_str}`;
+
+      const counts = data.counts || {};
+      const catDefs = [
+        ['all', 'Все', data.total || 0],
+        ['repairs', 'Ремонты', counts.repairs || 0],
+        ['kp', 'КП', counts.kp || 0],
+        ['alsn', 'АЛСН', counts.alsn || 0],
+        ['edu', 'Обучение', counts.edu || 0],
+        ['equipment', 'Оборудование', counts.equipment || 0],
+        ['vacation', 'Отпуска', counts.vacation || 0],
+      ];
+      if (chipsEl) {
+        chipsEl.innerHTML = catDefs
+          .filter(([id, _lbl, cnt]) => id === 'all' || cnt > 0)
+          .map(([id, lbl, cnt]) => `<button type="button" class="cal-chip-btn ${calendarActiveCat === id ? 'active' : ''}" onclick="setCalendarCategory('${id}')">${lbl} (${cnt})</button>`)
+          .join('');
+      }
+
+      const pdnMap = loadLocalPdnMap();
+      const groups = (data.groups || []).map(g => ({
+        ...g,
+        items: (g.items || []).filter(ev => calendarActiveCat === 'all' || ev.category === calendarActiveCat),
+      })).filter(g => g.items.length > 0);
+
+      if (!groups.length) {
+        body.innerHTML = '<div style="text-align:center; padding:32px; color:#64748b;">На выбранный период запланированных событий нет.</div>';
+        return;
+      }
+
+      body.innerHTML = groups.map(g => `
+        <div class="cal-day-block">
+          <div class="cal-day-head ${g.is_today ? 'is-today' : ''}">
+            <span>${esc(g.weekday)}, ${esc(g.date_str)}</span>
+            <span class="cal-day-rel">· ${esc(g.rel)}</span>
+          </div>
+          <div class="cal-ev-list">
+            ${g.items.map(ev => {
+              let titleHtml = `<strong>${esc(ev.title)}</strong>`;
+              if (ev.loco_num) {
+                titleHtml = `<button type="button" class="loco-clickable-name" onclick="openLocoFromCalendar('${esc(ev.loco_num)}')">${esc(ev.title)}</button>`;
+              } else if (ev.emp_num || ev.emp_key) {
+                const n = ev.emp_num || 0;
+                const realName = (n && (pdnMap[`Работник №${n}`] || pdnMap[`СотрудникПолн №${n}`])) || pdnMap[ev.emp_name] || ev.title;
+                const eKey = ev.emp_key || (n ? `ID_${String(n).padStart(3, '0')}` : '');
+                titleHtml = eKey
+                  ? `<button type="button" class="loco-clickable-name" onclick="openEmpFromCalendar('${esc(eKey)}')">${esc(realName)}</button>`
+                  : `<strong>${esc(realName)}</strong>`;
+              }
+              return `
+                <div class="cal-ev-row">
+                  <div class="cal-ev-left">
+                    <span class="cal-cat-tag cal-cat-${esc(ev.category)}">${esc(ev.cat_label)}</span>
+                    ${titleHtml}
+                    ${ev.subtitle ? `<span class="cal-ev-sub">${esc(ev.subtitle)}</span>` : ''}
+                  </div>
+                  <a class="overdue-action-btn no-print" href="${esc(ev.url || '/')}">Открыть &rarr;</a>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `).join('');
     }
 
     // Регистрация Service Worker для поддержки установки РТПС как PWA на смартфоне
