@@ -3428,26 +3428,26 @@ document.addEventListener('DOMContentLoaded', () => {
         const other_pct = total_days > 0 ? Math.round((other_days / total_days * 100) * 10) / 10 : 0.0;
 
         // Справедливый расчёт приоритета на ЛЕТО и на ЗИМУ:
-        // учитывает долю летних/зимних дней и давность последнего летнего/зимнего отпуска
+        // основа — реальный баланс летних и зимних дней (%), давность даёт мягкую поправку (+3 за год, макс. +12)
         const years_since_summer = worked_years === 0
             ? 0
-            : (last_summer_year !== null ? Math.max(0, eY - last_summer_year) : Math.min(worked_years, 5));
+            : (last_summer_year !== null ? Math.max(0, eY - last_summer_year) : Math.min(worked_years, 4));
         const years_since_winter = worked_years === 0
             ? 0
-            : (last_winter_year !== null ? Math.max(0, eY - last_winter_year) : Math.min(worked_years, 5));
+            : (last_winter_year !== null ? Math.max(0, eY - last_winter_year) : Math.min(worked_years, 4));
 
         let summer_score = 40;
         let winter_score = 40;
         if (worked_years > 0) {
-            summer_score = Math.round(((100 - summer_pct) * 0.5 + winter_pct * 0.3 + Math.min(years_since_summer, 5) * 12) * 10) / 10;
-            winter_score = Math.round((summer_pct * 0.5 + (100 - winter_pct) * 0.3 + Math.min(years_since_winter, 5) * 12) * 10) / 10;
+            summer_score = Math.round(((100 - summer_pct) * 0.6 + winter_pct * 0.6 + Math.min(years_since_summer, 4) * 3) * 10) / 10;
+            winter_score = Math.round((summer_pct * 0.6 + (100 - winter_pct) * 0.6 + Math.min(years_since_winter, 4) * 3) * 10) / 10;
         }
 
         let rec_type = 'new';
         if (worked_years > 0) {
-            const diff = summer_score - winter_score;
-            if (diff >= 12) rec_type = 'summer';
-            else if (diff <= -12) rec_type = 'winter';
+            const seasonBalance = summer_pct - winter_pct;
+            if (seasonBalance <= -10 || (summer_pct < 15 && years_since_summer >= 2)) rec_type = 'summer';
+            else if (seasonBalance >= 10 || (winter_pct < 15 && years_since_winter >= 2)) rec_type = 'winter';
             else rec_type = 'balanced';
         }
 
@@ -3486,11 +3486,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // Генерация строки заголовков с динамическим периодом
         let headerHtml = `
             <th class="col-sticky-1" style="width: 240px; min-width: 240px; position: sticky; left: 0; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 12px; text-align: left;">Сотрудник</th>
-            <th class="col-sticky-2" style="width: 68px; min-width: 68px; position: sticky; left: 240px; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 4px; text-align: center;">Норма</th>
-            <th style="min-width: 108px; padding: 8px 6px; text-align: center; background: #ffebee; color: #c62828; border-bottom: 2px solid #ef9a9a; font-weight: 700;">Лето (${periodText})</th>
-            <th style="min-width: 108px; padding: 8px 6px; text-align: center; background: #e1f5fe; color: #0277bd; border-bottom: 2px solid #81d4fa; font-weight: 700;">Зима (${periodText})</th>
-            <th style="min-width: 104px; padding: 8px 6px; text-align: center; background: #f1f5f9; color: #475569; border-bottom: 2px solid #cbd5e1; font-weight: 700;">Демисезон</th>
-            <th style="min-width: 116px; padding: 8px 6px; text-align: center; background: #f8fafc; color: #1e293b; border-bottom: 2px solid #cbd5e1; border-right: 2px solid #cbd5e1; font-weight: 700;" title="Справедливая рекомендация с учётом доли летних/зимних дней и давности последних отпусков">Рекомендация</th>
+            <th class="col-sticky-2" style="width: 64px; min-width: 64px; position: sticky; left: 240px; background: #f1f5f9; z-index: 11; border-right: 2px solid #cbd5e1; padding: 8px 4px; text-align: center;">Норма</th>
+            <th style="min-width: 112px; padding: 8px 6px; text-align: center; background: #ffebee; color: #c62828; border-bottom: 2px solid #ef9a9a; font-weight: 700;">Лето (${periodText})</th>
+            <th style="min-width: 112px; padding: 8px 6px; text-align: center; background: #e1f5fe; color: #0277bd; border-bottom: 2px solid #81d4fa; font-weight: 700;">Зима (${periodText})</th>
+            <th style="min-width: 108px; padding: 8px 6px; text-align: center; background: #f1f5f9; color: #475569; border-bottom: 2px solid #cbd5e1; font-weight: 700;">Демисезон</th>
+            <th style="min-width: 122px; padding: 8px 6px; text-align: center; background: #f8fafc; color: #1e293b; border-bottom: 2px solid #cbd5e1; border-right: 2px solid #cbd5e1; font-weight: 700;" title="Справедливая рекомендация с учётом доли летних/зимних дней и давности последних отпусков">Рекомендация</th>
         `;
 
         years.forEach(y => {
