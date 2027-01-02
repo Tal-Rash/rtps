@@ -298,29 +298,39 @@ def load_vacations(year: int = 2026) -> list[dict]:
     with DB_LOCK, conn_ctx() as conn:
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
+        # Загружаем сотрудников за выбранный год; если за него ещё нет записей — берём самый свежий доступный год
+        target_emp_year = year
+        try:
+            y_check = cur.execute("SELECT COUNT(*) FROM employees WHERE y=?", (year,)).fetchone()
+            if not y_check or int(y_check[0] or 0) == 0:
+                max_y_row = cur.execute("SELECT MAX(y) FROM employees").fetchone()
+                if max_y_row and max_y_row[0] is not None:
+                    target_emp_year = int(max_y_row[0])
+        except Exception:
+            pass
+
         try:
             emp_rows = cur.execute(
                 "SELECT rowid, pos, name, full_name, tab_num, vacation_days, is_excluded, exclude_date, hire_date FROM employees WHERE y=? ORDER BY rowid",
-                (year,)
+                (target_emp_year,)
             ).fetchall()
         except Exception:
             emp_rows = cur.execute(
                 "SELECT rowid, * FROM employees WHERE y=? ORDER BY rowid",
-                (year,)
+                (target_emp_year,)
             ).fetchall()
 
-        if not emp_rows:
-            try:
-                emp_rows = cur.execute(
-                    "SELECT rowid, pos, name, full_name, tab_num, vacation_days, is_excluded, exclude_date, hire_date FROM employees ORDER BY rowid"
-                ).fetchall()
-            except Exception:
-                emp_rows = cur.execute(
-                    "SELECT rowid, * FROM employees ORDER BY rowid"
-                ).fetchall()
+        # Дедуплицируем по табельному номеру и дополняем сотрудниками из других годов справочника (без дублей)
+        deduped_rows = []
+        existing_tabs = set()
+        for r in emp_rows:
+            t = str(r["tab_num"] or "").strip()
+            key = t or str(r["name"] or r["full_name"] or "").strip()
+            if not key or key in existing_tabs:
+                continue
+            existing_tabs.add(key)
+            deduped_rows.append(r)
 
-        # Объединяем со всеми актуальными сотрудниками из справочника (чтобы новые сотрудники сразу появлялись)
-        existing_tabs = {str(r["tab_num"]) for r in emp_rows if r["tab_num"]}
         try:
             latest_rows = cur.execute("""
                 SELECT e.rowid, e.pos, e.name, e.full_name, e.tab_num, e.vacation_days, e.is_excluded, e.exclude_date, e.hire_date
@@ -330,15 +340,15 @@ def load_vacations(year: int = 2026) -> list[dict]:
                 ) m ON e.tab_num = m.tab_num AND e.y = m.max_y
                 ORDER BY e.rowid
             """).fetchall()
-            combined = list(emp_rows)
             for r in latest_rows:
-                t = str(r["tab_num"] or "")
-                if t and t not in existing_tabs:
-                    combined.append(r)
-                    existing_tabs.add(t)
-            emp_rows = combined
+                t = str(r["tab_num"] or "").strip()
+                key = t or str(r["name"] or r["full_name"] or "").strip()
+                if key and key not in existing_tabs:
+                    deduped_rows.append(r)
+                    existing_tabs.add(key)
         except Exception:
             pass
+        emp_rows = deduped_rows
 
         employees = [dict(r) for r in emp_rows]
 
@@ -644,29 +654,39 @@ def load_history_matrix(year: int = 2026) -> dict:
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
 
+        # Загружаем сотрудников за выбранный год; если за него ещё нет записей — берём самый свежий доступный год
+        target_emp_year = year
+        try:
+            y_check = cur.execute("SELECT COUNT(*) FROM employees WHERE y=?", (year,)).fetchone()
+            if not y_check or int(y_check[0] or 0) == 0:
+                max_y_row = cur.execute("SELECT MAX(y) FROM employees").fetchone()
+                if max_y_row and max_y_row[0] is not None:
+                    target_emp_year = int(max_y_row[0])
+        except Exception:
+            pass
+
         try:
             emp_rows = cur.execute(
                 "SELECT rowid, pos, name, full_name, tab_num, vacation_days, is_excluded, exclude_date, hire_date FROM employees WHERE y=? ORDER BY rowid",
-                (year,)
+                (target_emp_year,)
             ).fetchall()
         except Exception:
             emp_rows = cur.execute(
                 "SELECT rowid, * FROM employees WHERE y=? ORDER BY rowid",
-                (year,)
+                (target_emp_year,)
             ).fetchall()
 
-        if not emp_rows:
-            try:
-                emp_rows = cur.execute(
-                    "SELECT rowid, pos, name, full_name, tab_num, vacation_days, is_excluded, exclude_date, hire_date FROM employees ORDER BY rowid"
-                ).fetchall()
-            except Exception:
-                emp_rows = cur.execute(
-                    "SELECT rowid, * FROM employees ORDER BY rowid"
-                ).fetchall()
+        # Дедуплицируем по табельному номеру и дополняем сотрудниками из других годов справочника (без дублей)
+        deduped_rows = []
+        existing_tabs = set()
+        for r in emp_rows:
+            t = str(r["tab_num"] or "").strip()
+            key = t or str(r["name"] or r["full_name"] or "").strip()
+            if not key or key in existing_tabs:
+                continue
+            existing_tabs.add(key)
+            deduped_rows.append(r)
 
-        # Объединяем со всеми актуальными сотрудниками из справочника (чтобы новые сотрудники сразу появлялись)
-        existing_tabs = {str(r["tab_num"]) for r in emp_rows if r["tab_num"]}
         try:
             latest_rows = cur.execute("""
                 SELECT e.rowid, e.pos, e.name, e.full_name, e.tab_num, e.vacation_days, e.is_excluded, e.exclude_date, e.hire_date
@@ -676,15 +696,15 @@ def load_history_matrix(year: int = 2026) -> dict:
                 ) m ON e.tab_num = m.tab_num AND e.y = m.max_y
                 ORDER BY e.rowid
             """).fetchall()
-            combined = list(emp_rows)
             for r in latest_rows:
-                t = str(r["tab_num"] or "")
-                if t and t not in existing_tabs:
-                    combined.append(r)
-                    existing_tabs.add(t)
-            emp_rows = combined
+                t = str(r["tab_num"] or "").strip()
+                key = t or str(r["name"] or r["full_name"] or "").strip()
+                if key and key not in existing_tabs:
+                    deduped_rows.append(r)
+                    existing_tabs.add(key)
         except Exception:
             pass
+        emp_rows = deduped_rows
 
         employees = [dict(r) for r in emp_rows]
 
