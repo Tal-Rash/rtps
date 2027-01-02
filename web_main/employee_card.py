@@ -335,16 +335,12 @@ def get_employee_card(tab_or_id: str, db_path: Path | None = None) -> dict:
                 proto = str(r[4] or "").strip()
                 cert = str(r[5] or "").strip()
 
-                # Особые статусы «не годен» и «не требуется» не считаются просрочкой даже при наличии старой даты
+                # Особые статусы: «не требуется» скрываем из карточки, «не годен» показываем без просрочки
                 norm_cert = cert.lower().rstrip(".")
                 norm_last = last_raw.lower().rstrip(".")
-                special_st = ""
-                if norm_cert in ("не годен", "не требуется"):
-                    special_st = "Не годен" if norm_cert == "не годен" else "Не требуется"
-                elif norm_last in ("не годен", "не требуется"):
-                    special_st = "Не годен" if norm_last == "не годен" else "Не требуется"
-
-                if special_st:
+                if norm_cert == "не требуется" or norm_last == "не требуется":
+                    continue
+                if norm_cert == "не годен" or norm_last == "не годен":
                     tr_items.append({
                         "training_type": t_type,
                         "last_date_str": "—",
@@ -353,7 +349,7 @@ def get_employee_card(tab_or_id: str, db_path: Path | None = None) -> dict:
                         "protocol_num": "",
                         "cert_num": "",
                         "status": "none",
-                        "status_text": special_st,
+                        "status_text": "Не годен",
                         "days_overdue": 0,
                         "days_remaining": 0,
                         "_order": col_order.get(t_type, 999),
