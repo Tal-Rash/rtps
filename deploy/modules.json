@@ -1,6 +1,6 @@
 {
   "web_main": {
-    "title": "RTPS Main web app",
+    "title": "Главная",
     "module_dir": "web_main",
     "service": "web_main.service",
     "port": 8001,
@@ -10,27 +10,17 @@
     }
   },
   "grafik_ppr": {
-    "title": "RTPS График ППР web app",
+    "title": "График ППР",
     "module_dir": "web_grafik_ppr",
     "service": "grafik-ppr.service",
-    "port": 8000,
+    "port": 8002,
     "route": {
       "kind": "prefix",
       "path": "/grafik-ppr"
     }
   },
-  "spravochnik": {
-    "title": "RTPS Справочник web app",
-    "module_dir": "web_spravochnik",
-    "service": "spravochnik.service",
-    "port": 8002,
-    "route": {
-      "kind": "prefix",
-      "path": "/spravochnik"
-    }
-  },
   "zamer_kp": {
-    "title": "RTPS Замер КП web app",
+    "title": "Замер КП",
     "module_dir": "web_zamer_kp",
     "service": "zamer-kp.service",
     "port": 8003,
@@ -41,53 +31,63 @@
     }
   },
   "tabel": {
-    "title": "RTPS Tabel web app",
+    "title": "Табель учёта",
     "module_dir": "web_tabel",
     "service": "tabel.service",
-    "port": 8006,
+    "port": 8004,
     "route": {
       "kind": "prefix",
       "path": "/tabel"
     }
   },
+  "otpusk": {
+    "title": "График отпусков",
+    "module_dir": "web_otpusk",
+    "service": "otpusk.service",
+    "port": 8005,
+    "route": {
+      "kind": "prefix",
+      "path": "/otpusk"
+    }
+  },
   "edu": {
-    "title": "RTPS Edu web app",
+    "title": "Обучение",
     "module_dir": "web_edu",
     "service": "edu.service",
-    "port": 8007,
+    "port": 8006,
     "route": {
       "kind": "prefix",
       "path": "/edu"
     }
   },
   "alsn": {
-    "title": "RTPS ALSN web app",
+    "title": "АЛСН",
     "module_dir": "web_alsn",
     "service": "alsn.service",
-    "port": 8008,
+    "port": 8007,
     "route": {
       "kind": "prefix",
       "path": "/alsn"
     }
   },
-  "otpusk": {
-    "title": "RTPS График отпусков web app",
-    "module_dir": "web_otpusk",
-    "service": "otpusk.service",
-    "port": 8085,
-    "route": {
-      "kind": "prefix",
-      "path": "/otpusk"
-    }
-  },
   "equipment": {
-    "title": "RTPS Оборудование и инструмент web app",
+    "title": "Оборудование и инструмент",
     "module_dir": "web_equipment",
     "service": "equipment.service",
-    "port": 8009,
+    "port": 8008,
     "route": {
       "kind": "prefix",
       "path": "/equipment"
+    }
+  },
+  "spravochnik": {
+    "title": "Справочник",
+    "module_dir": "web_spravochnik",
+    "service": "spravochnik.service",
+    "port": 8009,
+    "route": {
+      "kind": "prefix",
+      "path": "/spravochnik"
     }
   }
 }

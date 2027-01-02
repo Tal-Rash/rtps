@@ -1,5 +1,5 @@
 [Unit]
-Description=RTPS Замер КП web app
+Description=Замер КП
 After=network.target
 
 [Service]

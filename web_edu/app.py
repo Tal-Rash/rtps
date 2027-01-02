@@ -344,5 +344,5 @@ async def api_save_employee_order(request: Request, data: list[str]):
 if __name__ == "__main__":
     import uvicorn
     host = os.environ.get("WEB_HOST", "127.0.0.1")
-    port = int(os.environ.get("WEB_PORT", 8007))
+    port = int(os.environ.get("WEB_PORT", 8006))
     uvicorn.run("app:app", host=host, port=port, reload=False)

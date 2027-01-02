@@ -349,5 +349,5 @@ async def export_sick_email(emp: str, type: str, start: str, end: str, email: st
 
 if __name__ == "__main__":
     host = os.environ.get("WEB_HOST", "0.0.0.0")
-    port = int(os.environ.get("WEB_PORT", "8005"))
+    port = int(os.environ.get("WEB_PORT", "8004"))
     uvicorn.run("app:app", host=host, port=port, reload=False)

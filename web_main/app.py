@@ -985,6 +985,7 @@ def _get_system_status() -> dict:
 
     services = []
     if mod_defs:
+        mod_defs.sort(key=lambda m: (m["port"] or 99999, m["title"]))
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(mod_defs))) as pool:
             services = list(pool.map(_probe, mod_defs))
 
@@ -1582,7 +1583,7 @@ import urllib.error
 @app.api_route("/otpusk/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_otpusk(request: Request, path: str = ""):
     sub_path = f"/{path}" if path else ""
-    target_url = f"http://127.0.0.1:8085/otpusk{sub_path}"
+    target_url = f"http://127.0.0.1:8005/otpusk{sub_path}"
     if request.query_params:
         target_url += f"?{request.query_params}"
     body = await request.body()
@@ -1599,7 +1600,7 @@ async def proxy_otpusk(request: Request, path: str = ""):
         return HTMLResponse(
             content=f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Модуль не запущен</title>
             <style>body{{margin:0;font-family:Segoe UI, Arial, sans-serif;background:#f4f7fb;color:#102033;text-align:center;padding:50px;}} .card{{background:#fff;padding:40px;border-radius:18px;max-width:480px;margin:10vh auto;box-shadow:0 12px 32px rgba(16,32,51,.08);}}</style>
-            </head><body><div class="card"><h2 style="margin-top:0;color:#b00020;">Сервис отпусков временно недоступен</h2><p style="color:#64748b;margin-bottom:24px;">Модуль отпусков (порт 8085) еще не запущен на сервере.<br><br><small>Ошибка подключения к 127.0.0.1:8085: {e}</small></p><a href="/" style="background:#276ef1;color:#fff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:8px;display:inline-block;">На главную</a></div></body></html>""",
+            </head><body><div class="card"><h2 style="margin-top:0;color:#b00020;">Сервис отпусков временно недоступен</h2><p style="color:#64748b;margin-bottom:24px;">Модуль отпусков (порт 8005) еще не запущен на сервере.<br><br><small>Ошибка подключения к 127.0.0.1:8005: {e}</small></p><a href="/" style="background:#276ef1;color:#fff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:8px;display:inline-block;">На главную</a></div></body></html>""",
             status_code=502
         )
 

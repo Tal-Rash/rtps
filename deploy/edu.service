@@ -1,12 +1,12 @@
 [Unit]
-Description=RTPS Edu web app
+Description=Обучение
 After=network.target
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/rtps/web_edu
 Environment=WEB_HOST=0.0.0.0
-Environment=WEB_PORT=8007
+Environment=WEB_PORT=8006
 ExecStart=/usr/bin/python3 /opt/rtps/web_edu/app.py
 Restart=always
 RestartSec=2

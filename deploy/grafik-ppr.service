@@ -1,12 +1,12 @@
 [Unit]
-Description=RTPS График ППР web app
+Description=График ППР
 After=network.target
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/rtps/web_grafik_ppr
 Environment=WEB_HOST=0.0.0.0
-Environment=WEB_PORT=8000
+Environment=WEB_PORT=8002
 ExecStart=/usr/bin/python3 /opt/rtps/web_grafik_ppr/app.py
 Restart=always
 RestartSec=2

@@ -1,12 +1,12 @@
 [Unit]
-Description=RTPS ALSN web app
+Description=АЛСН
 After=network.target
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/rtps/web_alsn
 Environment=WEB_HOST=0.0.0.0
-Environment=WEB_PORT=8008
+Environment=WEB_PORT=8007
 ExecStart=/usr/bin/python3 /opt/rtps/web_alsn/app.py
 Restart=always
 RestartSec=2

@@ -513,5 +513,5 @@ async def api_delete_version(request: Request, version_id: int):
 if __name__ == "__main__":
     import uvicorn
     host = os.environ.get("WEB_HOST", "127.0.0.1")
-    port = int(os.environ.get("WEB_PORT", 8085))
+    port = int(os.environ.get("WEB_PORT", 8005))
     uvicorn.run("app:app", host=host, port=port, reload=False)

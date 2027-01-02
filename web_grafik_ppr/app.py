@@ -597,7 +597,7 @@ def main() -> None:
     SERVER_STARTED_AT = dt.datetime.now()
     ensure_database()
     host = os.environ.get("WEB_HOST", "127.0.0.1")
-    port = int(os.environ.get("WEB_PORT", "8000"))
+    port = int(os.environ.get("WEB_PORT", "8002"))
     url = f"http://{host}:{port}/grafik-ppr"
     print(f"График ППР web ready (FastAPI): {url} | started at {SERVER_STARTED_AT:%H:%M:%S %d.%m.%Y}")
     if host in {"127.0.0.1", "localhost", "0.0.0.0"} and not os.environ.get("RTPS_NO_BROWSER"):
