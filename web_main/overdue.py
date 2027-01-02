@@ -714,12 +714,17 @@ def _check_edu_overdues(db_path: Path, today: dt.date) -> dict:
                     active_emps[t_key] = (anon_name, num_part)
 
             rows = cur.execute(
-                "SELECT tab_num, training_type, last_date, period_months FROM employee_trainings WHERE TRIM(COALESCE(last_date, '')) <> ''"
+                "SELECT tab_num, training_type, last_date, period_months, COALESCE(cert_num, '') FROM employee_trainings WHERE TRIM(COALESCE(last_date, '')) <> ''"
             ).fetchall()
 
-            for tab_raw, ttype_raw, ldate_raw, per_raw in rows:
+            for tab_raw, ttype_raw, ldate_raw, per_raw, cert_raw in rows:
                 t_key = str(tab_raw or "").strip()
                 if active_emps and t_key not in active_emps:
+                    continue
+                # Исключаем записи со статусами «не годен» и «не требуется» (даже если ранее была дата сдачи)
+                norm_cert = str(cert_raw or "").strip().lower().rstrip(".")
+                norm_last = str(ldate_raw or "").strip().lower().rstrip(".")
+                if norm_cert in ("не годен", "не требуется") or norm_last in ("не годен", "не требуется"):
                     continue
                 ttype = str(ttype_raw or "").strip().replace("\n", " ")
                 last_dt = parse_alsn_date(str(ldate_raw or "").strip()[:10])

@@ -699,9 +699,63 @@ td.col-training.edu-selected-anchor {
   background: #d9ecff !important;
 }
 
-/* Приглушенный серый цвет для статусов "не годен" и "не требуется" */
+/* Приглушенный серый цвет для статуса "не требуется" */
 td.col-training.edu-muted-status .cell {
   color: #94a3b8;
-  font-weight: 400;
+  font-weight: 500;
 }
+
+/* Мягкий красноватый акцент для статуса "не годен" */
+td.col-training.edu-unfit-status {
+  background: #fff5f5;
+}
+td.col-training.edu-unfit-status .cell {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+/* Контекстное меню статуса ячейки обучения (правый клик) */
+.edu-context-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 210px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+  padding: 6px;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.edu-context-menu.open { display: flex; }
+.edu-context-menu-title {
+  padding: 4px 10px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 3px;
+}
+.edu-context-menu button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.edu-context-menu button:hover { background: #eff6ff; color: #1d4ed8; }
+.edu-context-menu button.ctx-unfit:hover { background: #fef2f2; color: #b91c1c; }
+.edu-context-menu button.ctx-muted:hover { background: #f1f5f9; color: #475569; }
 

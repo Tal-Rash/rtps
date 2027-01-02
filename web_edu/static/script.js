@@ -374,8 +374,15 @@ function renderMatrix() {
       let autoText = "";
       let cellClass = "";
 
-      if (currentMode === "protocols") {
-        cellText = tInfo.protocol || (isSpecialEduStatus(tInfo.cert) ? tInfo.cert : "");
+      const specialFromCert = isSpecialEduStatus(tInfo.cert) ? tInfo.cert.trim().toLowerCase() : "";
+      const specialFromLast = isSpecialEduStatus(tInfo.last) ? tInfo.last.trim().toLowerCase() : "";
+      const specialStatus = specialFromCert || specialFromLast;
+
+      if (specialStatus) {
+        // Особый статус «не требуется» / «не годен» имеет приоритет во всех вкладках
+        cellText = specialStatus;
+      } else if (currentMode === "protocols") {
+        cellText = tInfo.protocol || "";
       } else if (currentMode === "certs") {
         cellText = tInfo.cert || "";
       } else if (tInfo.last) {
@@ -397,14 +404,13 @@ function renderMatrix() {
           }
           autoText += "</div>";
         } else {
-          // Текстовый статус (например, "не годен" или "не требуется")
           cellText = tInfo.last;
         }
-      } else if (isSpecialEduStatus(tInfo.cert)) {
-        cellText = tInfo.cert;
       }
 
-      if (isSpecialEduStatus(cellText)) {
+      if (specialStatus === "не годен") {
+        cellClass = `${cellClass} edu-unfit-status`.trim();
+      } else if (specialStatus === "не требуется") {
         cellClass = `${cellClass} edu-muted-status`.trim();
       }
 
@@ -1487,3 +1493,119 @@ function getEmpReplacementPairs() {
     observer.observe(document.body, { childList: true, subtree: true });
   });
 })();
+
+// ─── Контекстное меню статуса ячейки обучения (правый клик) ───────────────────
+(function initEduStatusContextMenu() {
+  let ctxMenu = null;
+  let ctxTargets = [];
+
+  function ensureMenu() {
+    if (ctxMenu) return ctxMenu;
+    ctxMenu = document.createElement("div");
+    ctxMenu.className = "edu-context-menu";
+    ctxMenu.innerHTML = `
+      <div class="edu-context-menu-title" id="eduCtxTitle">Статус обучения</div>
+      <button type="button" data-status="">✓ Обычный режим (снять статус)</button>
+      <button type="button" class="ctx-muted" data-status="не требуется">⊘ Не требуется</button>
+      <button type="button" class="ctx-unfit" data-status="не годен">✕ Не годен</button>
+    `;
+    ctxMenu.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-status]");
+      if (!btn) return;
+      const newStatus = btn.getAttribute("data-status") || "";
+      applyStatusToTargets(newStatus);
+      hideMenu();
+    });
+    document.body.appendChild(ctxMenu);
+    return ctxMenu;
+  }
+
+  function hideMenu() {
+    if (ctxMenu) ctxMenu.classList.remove("open");
+    ctxTargets = [];
+  }
+
+  function applyStatusToTargets(newStatus) {
+    if (!CAN_EDIT || !ctxTargets.length || !appState) return;
+    let changed = false;
+    ctxTargets.forEach(({ tab, colIdx }) => {
+      const col = appState.columns && appState.columns[colIdx];
+      if (!tab || !col) return;
+      if (!appState.trainings) appState.trainings = {};
+      if (!appState.trainings[tab]) appState.trainings[tab] = {};
+      const entry = appState.trainings[tab][col.name] || {
+        last: null,
+        period_months: col.period_months,
+        protocol: "",
+        cert: "",
+      };
+
+      if (newStatus) {
+        if (entry.cert !== newStatus) {
+          entry.cert = newStatus;
+          changed = true;
+        }
+      } else {
+        if (isSpecialEduStatus(entry.cert)) {
+          entry.cert = "";
+          changed = true;
+        }
+        if (isSpecialEduStatus(entry.last)) {
+          entry.last = null;
+          changed = true;
+        }
+      }
+      appState.trainings[tab][col.name] = entry;
+    });
+
+    if (changed) {
+      updateDirtyState(true);
+      renderMatrix();
+    }
+  }
+
+  document.addEventListener("contextmenu", (ev) => {
+    if (!CAN_EDIT) return;
+    const td = ev.target.closest("td.col-training");
+    if (!td) {
+      hideMenu();
+      return;
+    }
+    ev.preventDefault();
+
+    // Если кликнутая ячейка внутри выделенного диапазона — применяем ко всем выделенным ячейкам
+    const selectedTds = Array.from(document.querySelectorAll("td.col-training.edu-selected-range"));
+    const useSelection = selectedTds.length > 1 && td.classList.contains("edu-selected-range");
+    const targetTds = useSelection ? selectedTds : [td];
+    ctxTargets = targetTds.map((el) => ({
+      tab: el.dataset.tab,
+      colIdx: Number(el.dataset.col),
+    }));
+
+    const menu = ensureMenu();
+    const titleEl = menu.querySelector("#eduCtxTitle");
+    if (titleEl) {
+      titleEl.textContent = ctxTargets.length > 1
+        ? `Статус для ${ctxTargets.length} ячеек`
+        : "Статус обучения";
+    }
+
+    menu.classList.add("open");
+    const rect = menu.getBoundingClientRect();
+    const x = Math.min(ev.clientX, window.innerWidth - rect.width - 10);
+    const y = Math.min(ev.clientY, window.innerHeight - rect.height - 10);
+    menu.style.left = `${Math.max(8, x)}px`;
+    menu.style.top = `${Math.max(8, y)}px`;
+  });
+
+  document.addEventListener("click", (ev) => {
+    if (ctxMenu && ctxMenu.classList.contains("open") && !ctxMenu.contains(ev.target)) {
+      hideMenu();
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") hideMenu();
+  });
+  window.addEventListener("scroll", hideMenu, true);
+})();
+

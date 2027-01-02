@@ -335,6 +335,31 @@ def get_employee_card(tab_or_id: str, db_path: Path | None = None) -> dict:
                 proto = str(r[4] or "").strip()
                 cert = str(r[5] or "").strip()
 
+                # Особые статусы «не годен» и «не требуется» не считаются просрочкой даже при наличии старой даты
+                norm_cert = cert.lower().rstrip(".")
+                norm_last = last_raw.lower().rstrip(".")
+                special_st = ""
+                if norm_cert in ("не годен", "не требуется"):
+                    special_st = "Не годен" if norm_cert == "не годен" else "Не требуется"
+                elif norm_last in ("не годен", "не требуется"):
+                    special_st = "Не годен" if norm_last == "не годен" else "Не требуется"
+
+                if special_st:
+                    tr_items.append({
+                        "training_type": t_type,
+                        "last_date_str": "—",
+                        "next_date_str": "—",
+                        "period_months": p_months,
+                        "protocol_num": "",
+                        "cert_num": "",
+                        "status": "none",
+                        "status_text": special_st,
+                        "days_overdue": 0,
+                        "days_remaining": 0,
+                        "_order": col_order.get(t_type, 999),
+                    })
+                    continue
+
                 last_dt = parse_alsn_date(last_raw)
                 next_dt = add_months_to_date(last_dt, p_months) if (last_dt and p_months > 0) else None
 
